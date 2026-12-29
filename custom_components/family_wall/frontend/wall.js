@@ -11,12 +11,13 @@
                phoneLink() gives the address for the QR code,
                update {check(), install(), restart()} for the owner,
                support(hours) lets support in, or keeps them out with 0,
+               login(id, keep) keeps a new login or switches it off, for the owner,
                openSetup() for the owner, or setupHint (text) for everyone else
      data      see EMPTY below for the shape */
 import { qrSvg } from './qr.js';
 import { CSS } from './styles.js';
 import { COND, createScene } from './scene.js';
-import { supportBar, supportPage } from './support.js';
+import { supportBar, supportPage, loginBar, loginList } from './support.js';
 
 export const EMPTY = {
   calOk: true,
@@ -30,6 +31,7 @@ export const EMPTY = {
   cams: [],                              // {id, name, src or art, when: Date|null, still: true/false}
   update: null,                          // see readUpdate in update.js. Owner only.
   support: null,                         // see support.js. mine: true when support is the one looking
+  logins: [], owner: false,              // new logins: {id, name, admin, state}. owner: this person can decide
 };
 
 /* ---------- Homeowner choices and their starting values ---------- */
@@ -237,7 +239,7 @@ export function createWall(host, api, mode = 'wall') {
     $('cams').style.gridTemplateColumns = bar ? '1fr' : `repeat(${f.length || 1},minmax(0,1fr))${more ? ' 150px' : ''}`;
     put($('cams'), bar ? `<button class="allc" data-act="allcams">${IC.cam}Show cameras</button>` : f.map(c => camHtml(c)).join('') + (more ? `<button class="allc" data-act="allcams">All ${cams().length} cameras</button>` : ''));
     drawBar();                             // before measuring, because the bar makes the calendar shorter
-    const layout = [!!$('sup').shownHtml, box.shownHtml, big, lights, bar, $('cams').hidden].join('|');
+    const layout = [$('wall').className, box.shownHtml, big, lights, bar, $('cams').hidden].join('|');
     if (box.fitted !== layout) { box.fitted = layout; fitDays(box); }
     drawOverlay(); sheet();
   };
@@ -314,9 +316,10 @@ export function createWall(host, api, mode = 'wall') {
   /* ---------- Support access ----------
      supBusy: waiting for Home Assistant. supNote: how the last tap went. supSure: Stop was tapped once. */
   let supBusy = false, supNote = '', supSure = false, supTimer = 0;
-  if (api.support) PAGES.support = ['Support', () => supportPage(D.support, at, { mine: D.support?.mine, setup: !!api.openSetup, sure: supSure, busy: supBusy, note: esc(supNote) })];
+  if (api.support) PAGES.support = ['Support', () => loginList(D.logins, { owner: D.owner, busy: supBusy }) + supportPage(D.support, at, { mine: D.support?.mine, setup: !!api.openSetup, sure: supSure, busy: supBusy, note: esc(supNote) })];
   /* The banner covers the top of the wall, even over a camera, the weather or the night screen */
-  const drawBar = () => { const el = $(mode === 'wall' ? 'sup' : 'psup'), html = supportBar(D.support, at, supSure); put(el, html); $('wall').classList.toggle('sup', !!html); };
+  const drawBar = () => { const el = $(mode === 'wall' ? 'sup' : 'psup'), one = supportBar(D.support, at, supSure), two = loginBar(D.logins, { owner: D.owner, details: mode === 'wall' && !D.owner, busy: supBusy });
+    put(el, one + two); $('wall').classList.toggle('sup', !!(one || two)); $('wall').classList.toggle('sup2', !!(one && two)); };
   const doSupport = async hours => {
     if (supBusy) return; clearTimeout(supTimer);
     if (!hours && !supSure) { supSure = true; supTimer = setTimeout(() => { supSure = false; draw(); }, 6000); return draw(); }   // stopping takes two taps, so a stray touch cannot do it
@@ -327,6 +330,12 @@ export function createWall(host, api, mode = 'wall') {
       else if (!hours && D.support?.mine) supNote = 'You are signed out.';                    // support just ended its own session
       else { supNote = 'That did not work. Try again.'; if (!open) $('net').textContent = 'Support access was not changed. Try again.'; }
     }
+    supBusy = false; draw();
+  };
+  /* The owner keeps a new login, or switches it off */
+  const doLogin = async (id, keep) => {
+    if (supBusy) return; supBusy = true; supNote = ''; draw();
+    try { await api.login(id, keep); } catch (e) { supNote = 'That did not work. Try again.'; if (!open) $('net').textContent = 'The login was not changed. Try again.'; }
     supBusy = false; draw();
   };
   /* Run one of the update buttons and say how it went */
@@ -357,7 +366,7 @@ export function createWall(host, api, mode = 'wall') {
   /* Saving waits a moment, so typing a name sends one update and not one per letter */
   let saveTimer = 0, saving = false;
   const change = () => { draw(); saving = true; clearTimeout(saveTimer); saveTimer = setTimeout(async () => { try { await api.save(structuredClone(S)); } catch (e) { $('net').textContent = 'That change was not saved. Try again.'; } saving = false; }, 400); };
-  const openSet = () => { grow(false); open = true; before = JSON.stringify(S); pad = locked ? { mode: 'enter', digits: '' } : null; tab = 'look'; supNote = ''; sheet(); wake(); };
+  const openSet = (at = 'look') => { grow(false); open = true; before = JSON.stringify(S); pad = locked ? { mode: 'enter', digits: '' } : null; tab = at; supNote = ''; sheet(); wake(); };
   const closeSet = () => { open = false; pickHols = false; pad = null; clearTimeout(idle); root.activeElement?.blur?.(); sheet(); };
   const wake = () => { awakeUntil = Math.max(awakeUntil, Date.now() + 120000); clearTimeout(idle); if (open || overlay) idle = setTimeout(() => { overlay = null; drawOverlay(); if (open) closeSet(); }, 120000); };   // closes after two quiet minutes
 
@@ -384,10 +393,12 @@ export function createWall(host, api, mode = 'wall') {
     setTimeout(lift);
     const asleep = !$('sleep').hidden; wake();
     const t = e.target.closest('button'); if (!t) return;
-    if (asleep && !t.dataset.sup) { host.previewNight = false; tick(); return; }                    // the first touch only wakes the screen
+    if (asleep && !t.closest('.supbar')) { host.previewNight = false; tick(); return; }                    // the first touch only wakes the screen
     const d = t.dataset, area = t.closest('#set') ? '#set ' : t.closest('#ph') ? '#ph ' : '', back = q => root.querySelector(area + q)?.focus({ preventScroll: true });
     if (root.activeElement?.matches('input,select')) root.activeElement.blur();       // so the page can redraw after a slider or text box was used
-    if (d.sup) { const bar = !!t.closest('.supbar'); doSupport(+d.sup); if (bar) root.querySelector('.supbar button')?.focus({ preventScroll: true }); else back(`[data-sup="${d.sup}"]`); }
+    if (d.login) doLogin(d.login, d.keep === '1');
+    else if (d.act === 'logins') openSet('support');
+    else if (d.sup) { const bar = !!t.closest('.supbar'); doSupport(+d.sup); if (bar) root.querySelector('.supbar button')?.focus({ preventScroll: true }); else back(`[data-sup="${d.sup}"]`); }
     else if (d.hol) { S.holOff = S.holOff.includes(d.hol) ? S.holOff.filter(x => x !== d.hol) : [...S.holOff, d.hol]; change(); back(`[data-hol="${d.hol}"]`); }
     else if (d.cust) { S.custom = { ...S.custom, [d.cust]: d.v }; change(); back(`[data-cust="${d.cust}"][data-v="${d.v}"]`); }
     else if (d.set) { if (d.v === 'custom' && !S.custom) S.custom = { bg: LOOKS[S.look][1], ac: LOOKS[S.look][2], card: ['dusk', 'night'].includes(S.look) ? 'dark' : 'light' };   // start from the current colors

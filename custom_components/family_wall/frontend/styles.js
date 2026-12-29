@@ -175,9 +175,13 @@ a[data-go]:not(.b){display:block;width:fit-content;padding:9px 0}
 #wall .supbar.here button,.supbar.here button{background:#161200;color:#fff}
 /* On the wall the bar takes the top 64 pixels and everything else moves down, so it never hides an event */
 #sup{position:absolute;inset:0 0 auto;z-index:6}#sup:empty,#psup:empty{display:none}
-#wall.sup{grid-template-rows:836px;padding-top:64px}#wall.sup #scene>canvas{height:900px;top:auto;bottom:0}
-#wall.sup.full #scene,#wall.sup #live,#wall.sup #sleep{top:64px}
+#wall.sup{--bar:64px;grid-template-rows:calc(900px - var(--bar));padding-top:var(--bar)}#wall.sup2{--bar:128px}#wall.sup2 #live .grid{zoom:.92}#wall.sup2 #live .sheet{max-height:690px}#wall.sup #scene>canvas{height:900px;top:auto;bottom:0}
+#wall.sup.full #scene,#wall.sup #live,#wall.sup #sleep{top:var(--bar)}
 #set nav{overflow:auto}
+/* The notice about a new login. Two buttons for the owner, side by side */
+.supbar.login{background:#1b4f8f}.supbar .two{display:flex;gap:10px;margin-left:auto;flex:none}#wall .supbar .two button{margin:0}
+#sup .supbar{height:64px;white-space:nowrap}#sup .supbar b,#sup .supbar span{overflow:hidden;text-overflow:ellipsis}#sup .supbar b{flex:0 1 auto;max-width:46%}
+.newlogin{border-top:2px solid var(--pl);padding:12px 0}.newlogin .row{margin-top:10px}
 /* On a phone it sits above the settings and wraps */
-#phone .supbar{flex-wrap:wrap;margin:-18px -16px 18px;padding-bottom:12px;font-size:17px}#phone .supbar.here b{font-size:20px}#phone .supbar button{margin-left:0;font-size:17px}
+#psup{margin:-18px -16px 18px}#phone .two{margin:0}#phone .supbar b,#phone .supbar span{overflow-wrap:anywhere}#phone .supbar{flex-wrap:wrap;padding-bottom:12px;font-size:17px}#phone .supbar.here b{font-size:20px}#phone .supbar button{margin-left:0;font-size:17px}
 `;

@@ -5,7 +5,7 @@ import { createWall } from './wall.js';
 import { createSetup } from './setup.js';
 import { qrSvg } from './qr.js';
 import { readUpdate } from './update.js';
-import { supportBar } from './support.js';
+import { supportBar, loginBar } from './support.js';
 import { CSS } from './styles.js';
 
 /* Home Assistant's weather names on the left, our scenes on the right */
@@ -107,9 +107,9 @@ class FamilyWallPanel extends HTMLElement {
 
   /* The support banner on the "Almost ready" page, which has no wall behind it yet */
   waitBar() {
-    const el = this.shadowRoot.getElementById('sup'), time = d => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), html = supportBar(this.support(), time);
+    const el = this.shadowRoot.getElementById('sup'), time = d => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), html = supportBar(this.support(), time) + loginBar(this.server.logins, {});
     if (!el || el.shownHtml === html) return; el.shownHtml = html; el.innerHTML = html;
-    const stop = el.querySelector('button'); if (!stop) return;
+    const stop = el.querySelector('[data-sup]'); if (!stop) return;
     stop.onclick = () => {                 // two taps, as on the wall
       if (!stop.sure) { stop.sure = true; stop.textContent = 'Tap again to stop'; setTimeout(() => { stop.sure = false; stop.textContent = 'Stop access'; }, 6000); return; }
       this.api().support(0).catch(() => { stop.textContent = 'Not stopped. Try again'; });
@@ -131,6 +131,8 @@ class FamilyWallPanel extends HTMLElement {
       } : undefined,
       // Lets support in for some hours, or signs them out with 0
       support: hours => this._hass.callWS({ type: 'family_wall/support', hours }),
+      // Keeps a new login, or switches it off. Home Assistant's owner only.
+      login: (user_id, keep) => this._hass.callWS({ type: 'family_wall/login', user_id, keep }),
       save: settings => this._hass.callWS({ type: 'family_wall/save', settings }),
       toggle: id => call('homeassistant', 'toggle', { entity_id: id }),
       allOff: ids => ids.length ? call('homeassistant', 'turn_off', { entity_id: ids }) : null,
@@ -233,7 +235,7 @@ class FamilyWallPanel extends HTMLElement {
       wx: good ? { t: r(a.temperature), text: WORDS[w.state] || w.state, hi: days[0]?.hi, lo: days[0]?.lo, days } : null,
       alert: al ? { id: al.id, title: al.event, scene: al.scene, sub: [al.instruction, until && `Until ${until.toLocaleString('en-US', { hour: 'numeric', minute: '2-digit', ...(until - Date.now() > 72e6 ? { weekday: 'short' } : {}) })}`].filter(Boolean).join('. ') } : null,
       update: h.user?.is_admin ? this.updateInfo() : null,
-      support: this.support(),
+      support: this.support(), logins: this.server.logins || [], owner: !!h.user?.is_owner,
       season: this.server.season || null, mph: a?.wind_speed == null ? null : Math.round(mph),
       calOk: !this.tries, alertsOk: this.server.alerts_ok, online: h.connected,
       people: this.setup.calendars.map((id, i) => ({ id, name: st[id]?.attributes.friendly_name || id.split('.')[1], color: COLORS[i % COLORS.length] })),

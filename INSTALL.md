@@ -112,12 +112,34 @@ signs support out right away. When the time is up the same thing happens by itse
 
 **What the switch cannot do**
 
-- Support is an administrator while access is on, and could make another login or change Family
-  Wall. If you are unsure, check Settings > People in Home Assistant afterward.
+- Support is an administrator while access is on. A new login they make stays off until the owner
+  approves it (see New logins), but they could still change a login that was already there, or
+  tamper with Family Wall itself. If you are unsure, check Settings > People in Home Assistant
+  afterward.
 - It controls Home Assistant's own sign-in. An add-on page that is already open, such as a terminal,
   can stay open for a while after access ends. Other ways in, such as SSH or a remote connection
   that reaches the whole computer, are not covered.
 - It needs Family Wall to be running. If Family Wall is disabled or removed, the login is closed.
+
+## New logins
+
+Family Wall watches for logins added to Home Assistant, and shows a blue notice on the wall.
+
+| When it was made | What happens | What the owner can do |
+| --- | --- | --- |
+| During support access | Switched off right away | Approve it, or keep it off |
+| At any other time | It works | Keep it, or switch it off |
+
+The owner decides on a phone, in the notice at the top of Family wall or under **Support**. Nobody
+else can, not even another administrator. The notice stays until then.
+
+- This also applies to a login the owner makes while support access is on: approve it afterward.
+- A login that is off here has to be approved here. If it is enabled in Home Assistant's own
+  settings, Family Wall switches it off again.
+- Logins that were there before this version, the wall and support logins made in setup, and the
+  ones Home Assistant makes for its own apps are left alone.
+- It is a strong safeguard, not a lock. Someone with full control of Home Assistant could turn
+  Family Wall off.
 
 ## Factory reset
 
