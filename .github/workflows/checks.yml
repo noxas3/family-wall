@@ -25,6 +25,8 @@ jobs:
           node-version: "24"
       - run: python3 tests/test_alerts.py
       - run: python3 tests/test_season.py
+      - run: python3 tests/test_support.py
+      - run: python3 tests/test_logins.py
       - run: python3 tests/test_release.py
       - run: node tests/test_update.mjs
 

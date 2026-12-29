@@ -165,4 +165,23 @@ a[data-go]:not(.b){display:block;width:fit-content;padding:9px 0}
 #phone .pin,#set .body .pin{display:grid;gap:14px;justify-items:start;text-align:left}
 #wall .full #home,#wall [hidden]{display:none!important}
 [hidden]{display:none!important}
+
+/* ---------- Support banner ----------
+   Quiet while support may sign in, and bright yellow with stripes once they have. Red stays for storms. */
+.supbar{display:flex;align-items:center;gap:8px 22px;min-height:64px;padding:8px 24px;background:#26343a;color:#fff;font-size:22px;line-height:1.2}
+.supbar b{font-weight:700}.supbar.here{background:repeating-linear-gradient(135deg,#161200 0 14px,#ffd400 14px 28px) top/100% 8px no-repeat #ffd400;color:#161200;padding-top:12px;padding-bottom:4px}
+.supbar.here b{font-size:27px}
+#wall .supbar button,.supbar button{margin-left:auto;flex:none;min-height:46px;padding:0 24px;border:0;border-radius:99px;background:#fff;color:#161200;font-size:20px;font-weight:700;text-align:center}
+#wall .supbar.here button,.supbar.here button{background:#161200;color:#fff}
+/* On the wall the bar takes the top 64 pixels and everything else moves down, so it never hides an event */
+#sup{position:absolute;inset:0 0 auto;z-index:6}#sup:empty,#psup:empty{display:none}
+#wall.sup{--bar:64px;grid-template-rows:calc(900px - var(--bar));padding-top:var(--bar)}#wall.sup2{--bar:128px}#wall.sup2 #live .grid{zoom:.92}#wall.sup2 #live .sheet{max-height:690px}#wall.sup #scene>canvas{height:900px;top:auto;bottom:0}
+#wall.sup.full #scene,#wall.sup #live,#wall.sup #sleep{top:var(--bar)}
+#set nav{overflow:auto}
+/* The notice about a new login. Two buttons for the owner, side by side */
+.supbar.login{background:#1b4f8f}.supbar .two{display:flex;gap:10px;margin-left:auto;flex:none}#wall .supbar .two button{margin:0}
+#sup .supbar{height:64px;white-space:nowrap}#sup .supbar b,#sup .supbar span{overflow:hidden;text-overflow:ellipsis}#sup .supbar b{flex:0 1 auto;max-width:46%}
+.newlogin{border-top:2px solid var(--pl);padding:12px 0}.newlogin .row{margin-top:10px}
+/* On a phone it sits above the settings and wraps */
+#psup{margin:-18px -16px 18px}#phone .two{margin:0}#phone .supbar b,#phone .supbar span{overflow-wrap:anywhere}#phone .supbar{flex-wrap:wrap;padding-bottom:12px;font-size:17px}#phone .supbar.here b{font-size:20px}#phone .supbar button{margin-left:0;font-size:17px}
 `;
