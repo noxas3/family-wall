@@ -8,6 +8,7 @@ What this file does:
   3. Checks the National Weather Service for alerts at the home's location.
   4. Reads daily temperatures for the home's area from NOAA's regional climate centers, so
      the trees and grass on the wall match the season outside. See season.py.
+  5. Switches the installer's own login on and off, when the household says so. See support.py.
 
 Apple and Blink passwords never come through this file. The setup page hands them
 straight to Home Assistant's own CalDAV and Blink integrations.
@@ -45,11 +46,12 @@ from homeassistant.util import dt as dt_util
 
 from .alerts import parse_alerts
 from .season import plants
+from .support import HOURS, Support, SupportError
 
 _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "family_wall"
-VERSION = "0.5.0"  # Keep the same as manifest.json. The tests check this.
+VERSION = "0.6.0"  # Keep the same as manifest.json. The tests check this.
 NWS_URL = "https://api.weather.gov/alerts/active"
 POINT_URL = "https://api.weather.gov/points"  # Names the town nearest to the home
 ALERT_EVERY = timedelta(seconds=60)
@@ -80,6 +82,7 @@ SETUP_SCHEMA = vol.Schema(
     }
 )
 
+SUPPORT_EVERY = timedelta(seconds=2)  # How soon the banner notices support signing in
 UNLOCK_FOR = 600  # Seconds the wall may change the PIN after it was entered
 
 
@@ -106,16 +109,23 @@ class Wall:
         self._last_sent: str | None = None
         self.screens: set[Any] = set()  # Open pages signed in as the wall
         self.waking: asyncio.Task[None] | None = None
+        self.support = Support(hass.auth, self.save)
 
     async def load(self) -> None:
         saved = await self.store.async_load() or {}
         self.setup = SETUP_SCHEMA(saved.get("setup") or {})
         self.settings = saved.get("settings") or {}
         self.pin = saved.get("pin")
+        self.support.load(saved.get("support"))
 
     async def save(self) -> None:
         await self.store.async_save(
-            {"setup": self.setup, "settings": self.settings, "pin": self.pin}
+            {
+                "setup": self.setup,
+                "settings": self.settings,
+                "pin": self.pin,
+                "support": self.support.saved(),
+            }
         )
 
     def snapshot(self) -> dict[str, Any]:
@@ -127,6 +137,7 @@ class Wall:
             "alerts": self.alerts,
             "phone_link": self.phone_link(),
             "season": self.season,
+            "support": self.support.view(),
             "version": VERSION,  # Lets an open screen notice an update and reload itself
             "alerts_ok": not self.alerts_on
             or time.monotonic() - self.last_good < ALERT_STALE,
@@ -165,6 +176,11 @@ class Wall:
                         await web.post(f"{KIOSK_URL}/refresh_browser", json={})
             except (TimeoutError, aiohttp.ClientError, UnicodeDecodeError):
                 continue  # No kiosk here, or it has not started yet
+
+    async def check_support(self, _now: Any = None) -> None:
+        """End support access on time, and show or hide the banner."""
+        if await self.support.check():
+            self.tell()
 
     def phone_link(self) -> str | None:
         """The address a phone on the home network can open, for the QR code."""
@@ -293,10 +309,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Start the wall."""
     wall = Wall(hass)
     await wall.load()
+    await wall.support.check(starting=True)  # Before anything else, so "off" holds from the start
 
     base = f"/{DOMAIN}/{VERSION}"  # New address each version, so screens load new code
     if DOMAIN not in hass.data:  # These can only be added once per restart
-        for command in (ws_subscribe, ws_save, ws_setup, ws_place, ws_pin, ws_reset):
+        for command in (ws_subscribe, ws_save, ws_setup, ws_place, ws_pin, ws_reset, ws_support, ws_support_login):
             websocket_api.async_register_command(hass, command)
         files = Path(__file__).parent / "frontend"
         await hass.http.async_register_static_paths(
@@ -322,6 +339,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(
         async_track_time_interval(hass, wall.check_season, SEASON_EVERY)
     )
+    entry.async_on_unload(
+        async_track_time_interval(hass, wall.check_support, SUPPORT_EVERY)
+    )
     entry.async_create_background_task(hass, wall.check_season(), "family_wall_season")
     return True
 
@@ -333,6 +353,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if wall.waking:
         wall.waking.cancel()
     frontend.async_remove_panel(hass, PANEL)
+    await wall.support.suspend()  # Nothing would end the access on time without Family Wall
     return True
 
 
@@ -444,9 +465,10 @@ async def ws_reset(hass, connection, msg) -> None:
     """Forget the setup, choices and PIN. Owner only.
 
     The wall's own login is kept, so the screen shows a waiting page and starts
-    again by itself after the next setup.
+    again by itself after the next setup. The support login is kept too, switched off.
     """
     wall: Wall = hass.data[DOMAIN]
+    await wall.support.stop()
     async with wall.pin_lock:
         wall.setup = SETUP_SCHEMA({"wall_user": wall.setup["wall_user"]})
         wall.settings, wall.pin = {}, None
@@ -517,3 +539,59 @@ async def _pin(hass, connection, msg, wall: Wall) -> None:
     await wall.save()
     wall.tell()
     connection.send_result(msg["id"], {"ok": True})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "family_wall/support",
+        # How long to let support in. 0 signs them out and keeps them out.
+        vol.Required("hours"): vol.In([0, *HOURS]),
+    }
+)
+@websocket_api.async_response
+async def ws_support(hass, connection, msg) -> None:
+    """Let support in, or keep them out.
+
+    Anyone in the home can stop access at once, without a PIN. Allowing it from the wall
+    needs the PIN if there is one, and support can never give itself more time.
+    """
+    wall: Wall = hass.data[DOMAIN]
+    hours = msg["hours"]
+    if hours:
+        if connection.user.id == wall.support.user_id:
+            connection.send_error(msg["id"], "unauthorized", "Only the household can allow this")
+            return
+        on_wall = connection.user.id == wall.setup["wall_user"]
+        unlocked = time.monotonic() < wall.unlocked.get(connection.refresh_token_id, 0)
+        if wall.pin and on_wall and not unlocked:
+            connection.send_error(msg["id"], "pin_needed", "Enter the PIN first")
+            return
+    try:
+        await (wall.support.allow(hours) if hours else wall.support.stop())
+    except SupportError as err:
+        connection.send_error(msg["id"], "not_allowed", str(err))
+        return
+    wall.tell()
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "family_wall/support_login",
+        vol.Required("user_id"): vol.Any(None, cv.string),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_support_login(hass, connection, msg) -> None:
+    """Choose which login belongs to support. Owner only, and never support itself."""
+    wall: Wall = hass.data[DOMAIN]
+    try:
+        await wall.support.choose(
+            msg["user_id"], connection.user.id, wall.setup["wall_user"]
+        )
+    except SupportError as err:
+        connection.send_error(msg["id"], "not_allowed", str(err))
+        return
+    wall.tell()
+    connection.send_result(msg["id"])

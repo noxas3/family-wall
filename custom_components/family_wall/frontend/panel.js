@@ -5,6 +5,8 @@ import { createWall } from './wall.js';
 import { createSetup } from './setup.js';
 import { qrSvg } from './qr.js';
 import { readUpdate } from './update.js';
+import { supportBar } from './support.js';
+import { CSS } from './styles.js';
 
 /* Home Assistant's weather names on the left, our scenes on the right */
 const SCENE = { sunny:'clear', 'clear-night':'clear', partlycloudy:'partly', cloudy:'cloudy', exceptional:'cloudy', fog:'fog', rainy:'rain', pouring:'rain', hail:'rain', lightning:'storm', 'lightning-rainy':'storm', snowy:'snow', 'snowy-rainy':'snow', windy:'wind', 'windy-variant':'wind' };
@@ -90,15 +92,29 @@ class FamilyWallPanel extends HTMLElement {
     if (mode === this.mode) return;
     this.mode = mode; this.wall?.destroy(); this.page?.destroy(); this.wall = this.page = null; this.sig = '';
     if (mode === 'setup') this.page = createSetup(this, this);
-    else if (mode === 'wait') { const r = this.shadowRoot || this.attachShadow({ mode: 'open' }); const link = this.server.phone_link; r.innerHTML = `<style>.qr{width:min(42vmin,460px);height:auto;border-radius:3vmin;margin:3.5vmin auto 2.5vmin;display:block}</style><div style="height:100%;display:grid;place-content:center;text-align:center;padding:24px;box-sizing:border-box;background:#0b5f73;color:#fff;font:500 clamp(18px,2.8vmin,32px)/1.4 Figtree,system-ui,sans-serif"><h1 style="font-size:clamp(34px,6.5vmin,76px);line-height:1.1;margin:0 0 14px">Almost ready</h1><p style="margin:0;max-width:30em">${link ? 'Scan this with a phone on the home Wi-Fi to finish setup. Sign in as the owner.' : 'On a phone, open the Home Assistant app as the owner and choose Family wall to finish setup.'} This screen will start by itself.</p>${link ? `${qrSvg(link, 'Code that opens Family Wall on a phone')}<p style="margin:0">Or open the Home Assistant app and choose Family wall from the menu.</p>` : ''}</div>`; }
+    else if (mode === 'wait') { const r = this.shadowRoot || this.attachShadow({ mode: 'open' }); const link = this.server.phone_link; r.innerHTML = `<style>${CSS}#sup{position:fixed;inset:0 0 auto;z-index:1}.qr{width:min(42vmin,460px);height:auto;border-radius:3vmin;margin:3.5vmin auto 2.5vmin;display:block}</style><div id="sup"></div><div style="height:100%;display:grid;place-content:center;text-align:center;padding:24px;box-sizing:border-box;background:#0b5f73;color:#fff;font:500 clamp(18px,2.8vmin,32px)/1.4 Figtree,system-ui,sans-serif"><h1 style="font-size:clamp(34px,6.5vmin,76px);line-height:1.1;margin:0 0 14px">Almost ready</h1><p style="margin:0;max-width:30em">${link ? 'Scan this with a phone on the home Wi-Fi to finish setup. Sign in as the owner.' : 'On a phone, open the Home Assistant app as the owner and choose Family wall to finish setup.'} This screen will start by itself.</p>${link ? `${qrSvg(link, 'Code that opens Family Wall on a phone')}<p style="margin:0">Or open the Home Assistant app and choose Family wall from the menu.</p>` : ''}</div>`; }
     else { this.wall = createWall(this, this.api(), mode); }
     this.push();
   }
+  /* Who support is and whether they are signed in. mine: this page is open on support's own login */
+  support() { const s = this.server.support; return s ? { ...s, mine: !!s.user && s.user === this._hass.user?.id } : null; }
+  saveSupportLogin(user_id) { return this._hass.callWS({ type: 'family_wall/support_login', user_id }); }
   /* Which version is running, and what the Marketplace offers */
   updateInfo() { return readUpdate(this._hass, this.server.version); }
   saveSetup(setup) { this.server = { ...this.server, setup }; return this._hass.callWS({ type: 'family_wall/setup', setup }); }
   factoryReset() { return this._hass.callWS({ type: 'family_wall/factory_reset' }); }
   closeSetup() { this.setupOpen = false; this.layout(); }
+
+  /* The support banner on the "Almost ready" page, which has no wall behind it yet */
+  waitBar() {
+    const el = this.shadowRoot.getElementById('sup'), time = d => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), html = supportBar(this.support(), time);
+    if (!el || el.shownHtml === html) return; el.shownHtml = html; el.innerHTML = html;
+    const stop = el.querySelector('button'); if (!stop) return;
+    stop.onclick = () => {                 // two taps, as on the wall
+      if (!stop.sure) { stop.sure = true; stop.textContent = 'Tap again to stop'; setTimeout(() => { stop.sure = false; stop.textContent = 'Stop access'; }, 6000); return; }
+      this.api().support(0).catch(() => { stop.textContent = 'Not stopped. Try again'; });
+    };
+  }
 
   /* ---------- What the wall can ask Home Assistant to do ---------- */
   api() {
@@ -113,6 +129,8 @@ class FamilyWallPanel extends HTMLElement {
         install: () => call('update', 'install', { entity_id: this.updateInfo().entity }),
         restart: () => call('homeassistant', 'restart'),
       } : undefined,
+      // Lets support in for some hours, or signs them out with 0
+      support: hours => this._hass.callWS({ type: 'family_wall/support', hours }),
       save: settings => this._hass.callWS({ type: 'family_wall/save', settings }),
       toggle: id => call('homeassistant', 'toggle', { entity_id: id }),
       allOff: ids => ids.length ? call('homeassistant', 'turn_off', { entity_id: ids }) : null,
@@ -197,6 +215,7 @@ class FamilyWallPanel extends HTMLElement {
   soon() { if (!this.pending) this.pending = setTimeout(() => { this.pending = 0; this.push(); }, 150); }
   push() {
     if (this.page) return this.page.refresh();
+    if (this.mode === 'wait' && this.server) return this.waitBar();
     if (!this.wall || !this.server) return;
     const h = this._hass, st = h.states, items = this.labeled(), rooms = {};
     for (const x of items.filter(x => x.dom !== 'camera')) (rooms[x.area] ||= []).push({ id: x.id, name: this.name(x), icon: x.dom === 'light' ? 'bulb' : 'plug', on: x.s.state === 'on', ok: x.s.state !== 'unavailable' });
@@ -214,6 +233,7 @@ class FamilyWallPanel extends HTMLElement {
       wx: good ? { t: r(a.temperature), text: WORDS[w.state] || w.state, hi: days[0]?.hi, lo: days[0]?.lo, days } : null,
       alert: al ? { id: al.id, title: al.event, scene: al.scene, sub: [al.instruction, until && `Until ${until.toLocaleString('en-US', { hour: 'numeric', minute: '2-digit', ...(until - Date.now() > 72e6 ? { weekday: 'short' } : {}) })}`].filter(Boolean).join('. ') } : null,
       update: h.user?.is_admin ? this.updateInfo() : null,
+      support: this.support(),
       season: this.server.season || null, mph: a?.wind_speed == null ? null : Math.round(mph),
       calOk: !this.tries, alertsOk: this.server.alerts_ok, online: h.connected,
       people: this.setup.calendars.map((id, i) => ({ id, name: st[id]?.attributes.friendly_name || id.split('.')[1], color: COLORS[i % COLORS.length] })),

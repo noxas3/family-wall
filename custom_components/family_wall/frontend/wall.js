@@ -10,11 +10,13 @@
                watch(id or null) when a camera is opened or closed,
                phoneLink() gives the address for the QR code,
                update {check(), install(), restart()} for the owner,
+               support(hours) lets support in, or keeps them out with 0,
                openSetup() for the owner, or setupHint (text) for everyone else
      data      see EMPTY below for the shape */
 import { qrSvg } from './qr.js';
 import { CSS } from './styles.js';
 import { COND, createScene } from './scene.js';
+import { supportBar, supportPage } from './support.js';
 
 export const EMPTY = {
   calOk: true,
@@ -27,6 +29,7 @@ export const EMPTY = {
   rooms: [],                             // {name, items:[{id, name, icon:'bulb'|'plug', on, ok}]}
   cams: [],                              // {id, name, src or art, when: Date|null, still: true/false}
   update: null,                          // see readUpdate in update.js. Owner only.
+  support: null,                         // see support.js. mine: true when support is the one looking
 };
 
 /* ---------- Homeowner choices and their starting values ---------- */
@@ -68,6 +71,7 @@ const IC={
  rain:'<svg viewBox="0 0 40 40"><path d="M11 26a7 7 0 0 1 0-14 9 9 0 0 1 17-1 7.500 7.500 0 0 1 1 15z" fill="#fff"/><path d="M13 30l-2 6M21 30l-2 6M29 30l-2 6" stroke="#9fdcf2" stroke-width="3" stroke-linecap="round"/></svg>'};
 const HTML = `
 <div id="view"><div id="size"><div id="wall" lang="en" data-look="coast">
+  <div id="sup"></div>
   <section id="scene" aria-label="Clock and weather"><canvas id="sky" width="410" height="900" aria-hidden="true"></canvas><div id="clock"></div><div id="alert" role="alert" hidden></div><div id="wx"></div><button id="grow" aria-label="Show weather full screen"></button></section>
   <section id="main">
     <div id="cal"><header><h2 id="fam"></h2><div id="legend"></div><button id="gear" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6.500"/><circle cx="12" cy="12" r="2.200"/><path d="M12 2v3.500M12 18.500V22M2 12h3.500M18.500 12H22M4.930 4.930L7.400 7.400M16.600 16.600l2.470 2.470M4.930 19.070L7.400 16.600M16.600 7.400l2.470-2.470"/></svg></button></header><div id="days"></div></div>
@@ -77,7 +81,7 @@ const HTML = `
   <div id="live" hidden></div><div id="flash"></div><div id="net" role="status"></div>
   <button id="sleep" hidden aria-label="Wake the screen"></button>
 </div></div></div>
-<div id="phone"><h1>Family wall settings</h1><p class="note">Changes show on the wall right away.</p><div id="ph"></div></div>`;
+<div id="phone"><div id="psup"></div><h1>Family wall settings</h1><p class="note">Changes show on the wall right away.</p><div id="ph"></div></div>`;
 
 /* ---------- Small helpers ---------- */
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');   // makes names and event titles safe to show
@@ -232,7 +236,8 @@ export function createWall(host, api, mode = 'wall') {
     $('cams').hidden = S.camView === 'off' || !f.length; $('cams').classList.toggle('bar', bar);
     $('cams').style.gridTemplateColumns = bar ? '1fr' : `repeat(${f.length || 1},minmax(0,1fr))${more ? ' 150px' : ''}`;
     put($('cams'), bar ? `<button class="allc" data-act="allcams">${IC.cam}Show cameras</button>` : f.map(c => camHtml(c)).join('') + (more ? `<button class="allc" data-act="allcams">All ${cams().length} cameras</button>` : ''));
-    const layout = [box.shownHtml, big, lights, bar, $('cams').hidden].join('|');
+    drawBar();                             // before measuring, because the bar makes the calendar shorter
+    const layout = [!!$('sup').shownHtml, box.shownHtml, big, lights, bar, $('cams').hidden].join('|');
     if (box.fitted !== layout) { box.fitted = layout; fitDays(box); }
     drawOverlay(); sheet();
   };
@@ -306,6 +311,24 @@ export function createWall(host, api, mode = 'wall') {
     return grp(u.reachable ? 'Family Wall is up to date' : 'GitHub cannot be reached right now', now + (u.repo ? button('upcheck', 'Check for updates') : '') + say, 'Home Assistant also checks by itself about every two days.');
   };
   if (api.update) PAGES.updates = ['Updates', updates];
+  /* ---------- Support access ----------
+     supBusy: waiting for Home Assistant. supNote: how the last tap went. supSure: Stop was tapped once. */
+  let supBusy = false, supNote = '', supSure = false, supTimer = 0;
+  if (api.support) PAGES.support = ['Support', () => supportPage(D.support, at, { mine: D.support?.mine, setup: !!api.openSetup, sure: supSure, busy: supBusy, note: esc(supNote) })];
+  /* The banner covers the top of the wall, even over a camera, the weather or the night screen */
+  const drawBar = () => { const el = $(mode === 'wall' ? 'sup' : 'psup'), html = supportBar(D.support, at, supSure); put(el, html); $('wall').classList.toggle('sup', !!html); };
+  const doSupport = async hours => {
+    if (supBusy) return; clearTimeout(supTimer);
+    if (!hours && !supSure) { supSure = true; supTimer = setTimeout(() => { supSure = false; draw(); }, 6000); return draw(); }   // stopping takes two taps, so a stray touch cannot do it
+    supSure = false; supBusy = true; supNote = ''; draw();
+    try { await api.support(hours); }
+    catch (e) {
+      if (e?.code === 'pin_needed') pad = { mode: 'enter', digits: '', msg: 'Enter your PIN again, then choose a time.' };   // it was entered more than ten minutes ago
+      else if (!hours && D.support?.mine) supNote = 'You are signed out.';                    // support just ended its own session
+      else { supNote = 'That did not work. Try again.'; if (!open) $('net').textContent = 'Support access was not changed. Try again.'; }
+    }
+    supBusy = false; draw();
+  };
   /* Run one of the update buttons and say how it went */
   const doUpdate = async what => {
     if (job) return; job = what; note = ''; draw();
@@ -328,13 +351,13 @@ export function createWall(host, api, mode = 'wall') {
     el.innerHTML = `<nav role="tablist"><h2>Settings</h2>${Object.entries(PAGES).map(([k, p]) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}">${p[0]}</button>`).join('')}</nav><div class="body">${PAGES[tab][1]()}</div><div class="foot"><span>Changes save as you make them.</span><button class="b" data-act="undo">Undo changes</button><button class="b go" data-act="close">Done</button></div>`;
     el.querySelector('.body').scrollTop = y;
   };
-  const phone = () => { const el = $('ph'); if (typing(el)) return; const o = [...el.children].map(d => d.open); el.innerHTML = Object.entries(PAGES).map(([, p], i) => `<details${(o.length ? o[i] : !i) ? ' open' : ''}><summary>${p[0]}</summary>${p[1]()}</details>`).join(''); };
+  const phone = () => { drawBar(); const el = $('ph'); if (typing(el)) return; const o = [...el.children].map(d => d.open); el.innerHTML = Object.entries(PAGES).map(([, p], i) => `<details${(o.length ? o[i] : !i) ? ' open' : ''}><summary>${p[0]}</summary>${p[1]()}</details>`).join(''); };
   const draw = () => { if (gone) return; if (held) { owed = true; return; } mode === 'wall' ? drawWall() : phone(); };
 
   /* Saving waits a moment, so typing a name sends one update and not one per letter */
   let saveTimer = 0, saving = false;
   const change = () => { draw(); saving = true; clearTimeout(saveTimer); saveTimer = setTimeout(async () => { try { await api.save(structuredClone(S)); } catch (e) { $('net').textContent = 'That change was not saved. Try again.'; } saving = false; }, 400); };
-  const openSet = () => { grow(false); open = true; before = JSON.stringify(S); pad = locked ? { mode: 'enter', digits: '' } : null; tab = 'look'; sheet(); wake(); };
+  const openSet = () => { grow(false); open = true; before = JSON.stringify(S); pad = locked ? { mode: 'enter', digits: '' } : null; tab = 'look'; supNote = ''; sheet(); wake(); };
   const closeSet = () => { open = false; pickHols = false; pad = null; clearTimeout(idle); root.activeElement?.blur?.(); sheet(); };
   const wake = () => { awakeUntil = Math.max(awakeUntil, Date.now() + 120000); clearTimeout(idle); if (open || overlay) idle = setTimeout(() => { overlay = null; drawOverlay(); if (open) closeSet(); }, 120000); };   // closes after two quiet minutes
 
@@ -361,10 +384,11 @@ export function createWall(host, api, mode = 'wall') {
     setTimeout(lift);
     const asleep = !$('sleep').hidden; wake();
     const t = e.target.closest('button'); if (!t) return;
-    if (asleep) { host.previewNight = false; tick(); return; }                    // the first touch only wakes the screen
+    if (asleep && !t.dataset.sup) { host.previewNight = false; tick(); return; }                    // the first touch only wakes the screen
     const d = t.dataset, area = t.closest('#set') ? '#set ' : t.closest('#ph') ? '#ph ' : '', back = q => root.querySelector(area + q)?.focus({ preventScroll: true });
     if (root.activeElement?.matches('input,select')) root.activeElement.blur();       // so the page can redraw after a slider or text box was used
-    if (d.hol) { S.holOff = S.holOff.includes(d.hol) ? S.holOff.filter(x => x !== d.hol) : [...S.holOff, d.hol]; change(); back(`[data-hol="${d.hol}"]`); }
+    if (d.sup) { const bar = !!t.closest('.supbar'); doSupport(+d.sup); if (bar) root.querySelector('.supbar button')?.focus({ preventScroll: true }); else back(`[data-sup="${d.sup}"]`); }
+    else if (d.hol) { S.holOff = S.holOff.includes(d.hol) ? S.holOff.filter(x => x !== d.hol) : [...S.holOff, d.hol]; change(); back(`[data-hol="${d.hol}"]`); }
     else if (d.cust) { S.custom = { ...S.custom, [d.cust]: d.v }; change(); back(`[data-cust="${d.cust}"][data-v="${d.v}"]`); }
     else if (d.set) { if (d.v === 'custom' && !S.custom) S.custom = { bg: LOOKS[S.look][1], ac: LOOKS[S.look][2], card: ['dusk', 'night'].includes(S.look) ? 'dark' : 'light' };   // start from the current colors
       S[d.set] = d.v; change(); back(`[data-set="${d.set}"][data-v="${d.v}"]`); }
@@ -377,7 +401,7 @@ export function createWall(host, api, mode = 'wall') {
     else if (d.act === 'padcancel') { if (pad?.mode === 'enter') closeSet(); else { pad = null; draw(); } }
     else if (d.act === 'lock') { if (locked) tell(api.setPin(null)); else { pad = { mode: 'new', digits: '' }; draw(); } }
     else if (d.act === 'hols') { pickHols = !pickHols; draw(); back('[data-act=hols]'); }
-    else if (d.act === 'setup' || d.act === 'factory' || d.act === 'rooms') { if (open) closeSet(); api.openSetup({ factory: 'reset', rooms: 'dev' }[d.act]); }
+    else if (d.act === 'setup' || d.act === 'factory' || d.act === 'rooms' || d.act === 'support') { if (open) closeSet(); api.openSetup({ factory: 'reset', rooms: 'dev', support: 'sup' }[d.act]); }
     else if (d.act?.startsWith('up')) doUpdate(d.act.slice(2));       // upcheck, upinstall, uprestart
     else if (d.act === 'close') closeSet();
     else if (d.act === 'undo') { S = { ...structuredClone(DEFAULTS), ...JSON.parse(before) }; change(); }
@@ -415,7 +439,7 @@ export function createWall(host, api, mode = 'wall') {
     /* Hand over fresh data. Settings from elsewhere are ignored while a change here is still being saved. */
     update(data, settings, isLocked) { D = { ...EMPTY, ...data }; if (settings && !saving) S = tidy(settings); locked = !!isLocked; if (job === 'restart') { if (!D.online) away = true; else if (away) { job = ''; away = false; } } if (scene) alarm(); draw(); },
     openSettings: () => openSet(),
-    destroy() { gone = true; ro.disconnect(); clearInterval(timer); clearTimeout(idle); clearTimeout(fullTimer); scene?.stop(); root.removeEventListener('click', onClick); root.removeEventListener('input', onInput); clearTimeout(held); root.removeEventListener('pointerdown', down); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); },
+    destroy() { gone = true; ro.disconnect(); clearInterval(timer); clearTimeout(idle); clearTimeout(fullTimer); clearTimeout(supTimer); scene?.stop(); root.removeEventListener('click', onClick); root.removeEventListener('input', onInput); clearTimeout(held); root.removeEventListener('pointerdown', down); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); },
   };
 }
 export { COND };

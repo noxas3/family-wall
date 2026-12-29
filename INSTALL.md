@@ -56,6 +56,7 @@ works too, at the same address.
 | Owner | You or the homeowner, on a phone | Setup, accounts, factory reset and all settings |
 | Family member (optional, a normal Home Assistant user) | Anyone else, on a phone | Colors, layout and other settings |
 | Wall | Only the wall screen | Shows the wall |
+| Support (optional) | The installer, only while the home allows it | Everything in Home Assistant |
 
 ## Set up (in the panel)
 
@@ -67,7 +68,8 @@ through:
 3. **Lights:** switch on what should appear, and pick a room for each.
 4. **Weather:** choose the forecast and storm alerts, and check that the town shown is right.
 5. **Wall login:** create the wall's own user.
-6. **Finish.** The wall screen starts by itself.
+6. **Support (optional):** create a login for the installer. See Support access below.
+7. **Finish.** The wall screen starts by itself.
 
 To change anything later: Family wall > Add or connect > Open setup.
 
@@ -82,11 +84,46 @@ the latitude. To turn this off: Settings > Appearance > Follow the seasons.
 The rules and their numbers are in `season.py`. They fit a typical mix of leafy trees, so expect
 them to be off by a week or two from any one tree.
 
+## Support access
+
+This lets the home decide when the installer can sign in to its Home Assistant.
+
+**Set it up once, during the install:**
+
+1. Signed in as the owner, open Family wall > Support > **Set up a support login**. Use a different
+   password for every home. The login stays off until someone at home allows it.
+2. Give the **owner** login to the homeowner, and do not keep a copy. Home Assistant does not let
+   the owner login be switched off, so the switch cannot stop someone who has it.
+3. If support should work from outside the home, the home also needs a remote connection. This
+   switch does not make one, and does not depend on which one you choose.
+
+**When help is needed:** on the wall, open Settings > Support and choose 1 hour, 1 day or 7 days. If
+settings has a PIN, it is needed here too. The owner can do the same on a phone.
+
+| Banner on the wall | What it means |
+| --- | --- |
+| None | Access is off. The support password does not work |
+| Dark | Access is on, but support has not signed in |
+| Yellow with stripes | Support is signed in. It appears within a few seconds |
+
+The yellow banner stays until support signs out or access ends, even if support only closed the
+page, because they could still come back. **Stop access** on the banner takes two taps and no PIN. It
+signs support out right away. When the time is up the same thing happens by itself.
+
+**What the switch cannot do**
+
+- Support is an administrator while access is on, and could make another login or change Family
+  Wall. If you are unsure, check Settings > People in Home Assistant afterward.
+- It controls Home Assistant's own sign-in. An add-on page that is already open, such as a terminal,
+  can stay open for a while after access ends. Other ways in, such as SSH or a remote connection
+  that reaches the whole computer, are not covered.
+- It needs Family Wall to be running. If Family Wall is disabled or removed, the login is closed.
+
 ## Factory reset
 
 Signed in as the owner on a phone: Family wall > Lock and reset > Factory reset. It erases the
 setup, colors, names and PIN, and disconnects the accounts you leave switched on in its list.
-Home Assistant, its lights and rooms, and the wall's login stay. A forgotten PIN does not need
+Home Assistant, its lights and rooms, and the wall's login stay. The support login stays too, switched off. A forgotten PIN does not need
 this: the owner can switch the PIN off on the same page.
 
 To hand the hardware to another family, also erase Home Assistant itself, because its owner

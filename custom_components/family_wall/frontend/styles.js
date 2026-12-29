@@ -165,4 +165,19 @@ a[data-go]:not(.b){display:block;width:fit-content;padding:9px 0}
 #phone .pin,#set .body .pin{display:grid;gap:14px;justify-items:start;text-align:left}
 #wall .full #home,#wall [hidden]{display:none!important}
 [hidden]{display:none!important}
+
+/* ---------- Support banner ----------
+   Quiet while support may sign in, and bright yellow with stripes once they have. Red stays for storms. */
+.supbar{display:flex;align-items:center;gap:8px 22px;min-height:64px;padding:8px 24px;background:#26343a;color:#fff;font-size:22px;line-height:1.2}
+.supbar b{font-weight:700}.supbar.here{background:repeating-linear-gradient(135deg,#161200 0 14px,#ffd400 14px 28px) top/100% 8px no-repeat #ffd400;color:#161200;padding-top:12px;padding-bottom:4px}
+.supbar.here b{font-size:27px}
+#wall .supbar button,.supbar button{margin-left:auto;flex:none;min-height:46px;padding:0 24px;border:0;border-radius:99px;background:#fff;color:#161200;font-size:20px;font-weight:700;text-align:center}
+#wall .supbar.here button,.supbar.here button{background:#161200;color:#fff}
+/* On the wall the bar takes the top 64 pixels and everything else moves down, so it never hides an event */
+#sup{position:absolute;inset:0 0 auto;z-index:6}#sup:empty,#psup:empty{display:none}
+#wall.sup{grid-template-rows:836px;padding-top:64px}#wall.sup #scene>canvas{height:900px;top:auto;bottom:0}
+#wall.sup.full #scene,#wall.sup #live,#wall.sup #sleep{top:64px}
+#set nav{overflow:auto}
+/* On a phone it sits above the settings and wraps */
+#phone .supbar{flex-wrap:wrap;margin:-18px -16px 18px;padding-bottom:12px;font-size:17px}#phone .supbar.here b{font-size:20px}#phone .supbar button{margin-left:0;font-size:17px}
 `;
