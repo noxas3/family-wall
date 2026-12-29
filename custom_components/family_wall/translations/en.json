@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add Family Wall",
+        "description": "Select Submit, then open Family wall from the menu to connect calendars, cameras and lights."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Family Wall is already added. Open Family wall from the menu."
+    }
+  }
+}

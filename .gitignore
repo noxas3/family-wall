@@ -1,0 +1,5 @@
+# Files that computers make by themselves
+__pycache__/
+*.pyc
+.DS_Store
+node_modules/

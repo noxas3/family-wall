@@ -1,0 +1,184 @@
+/* ================= SETUP PAGE FOR THE OWNER =================
+   Walks the owner through calendars, cameras, lights, weather and the wall's login.
+   Signing in to Apple and to camera brands is handled by signin.js. */
+import { CSS } from './styles.js';
+import { createSignin, CAMERA_BRANDS } from './signin.js';
+
+const STEPS = [['cal', 'Calendars'], ['cam', 'Cameras'], ['dev', 'Lights'], ['wx', 'Weather'], ['wall', 'Wall login'], ['end', 'Finish']];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+const STYLE = `
+:host{background:var(--pg)}
+#setup{max-width:680px;margin:0 auto;padding:22px 18px 60px;min-height:100%}
+h1{font-size:30px;line-height:1.1;margin:0 0 16px;letter-spacing:-.02em}h2{font-size:24px;line-height:1.15;margin:26px 0 6px;letter-spacing:-.01em}h3{font-size:17px;margin:22px 0 8px}
+#setup p{margin:0 0 12px;color:var(--pm);max-width:62ch}
+#steps{display:flex;gap:6px;overflow-x:auto;padding:3px}#steps button{flex:none;min-height:40px;border:0;border-radius:99px;padding:0 14px;background:light-dark(#e6f0f2,#17323a);font-weight:600;font-size:15px}
+#steps button[aria-current=step]{background:var(--pa);color:var(--pt)}#steps .ok::after{content:" ✓"}
+form,.box{border:2px solid var(--pl);border-radius:16px;padding:16px;margin:14px 0;display:grid;gap:12px}form h3,.box h3{margin:0}#setup .box p{margin:0}
+form ol,.box ol{margin:0;padding-left:22px;color:var(--pm)}form li,.box li{margin-bottom:4px}a{color:var(--pa);font-weight:600}
+label.t{display:grid;gap:4px;font-weight:600}label.t small{font-weight:400;color:var(--pm)}label.tick{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:600}label.tick input{width:22px;height:22px}
+.linkb{display:inline-grid;place-items:center;text-decoration:none}.puzzle{max-width:100%;min-height:60px;background:#fff;border-radius:8px;image-rendering:auto}details.more{margin:0;border:0;padding:0}details.more summary{font-size:16px;padding:8px 0}details.more label{margin-bottom:10px}
+.bad,.good{border-radius:12px;padding:10px 14px;font-weight:600}.bad{background:light-dark(#fde4e1,#4a1f1b)}.good{background:light-dark(#dff2e6,#173d28)}
+.list .item{border-top:1px solid var(--pl)}.item select{width:auto;max-width:100%;margin:0 0 10px}
+.nav{display:flex;gap:10px;margin-top:28px}.nav .go{margin-left:auto}
+.danger{background:#b3261e;color:#fff;border-color:#b3261e;margin-top:20px}
+.b[disabled]{opacity:.55;cursor:default}`;
+
+/* p is the panel: it supplies hass, the saved setup, and close() */
+export function createSetup(host, p) {
+  const root = host.shadowRoot || host.attachShadow({ mode: 'open' });
+  root.innerHTML = `<style>${CSS}${STYLE}</style><div id="setup"><h1>Set up your family wall</h1><div id="steps" role="group" aria-label="Setup steps"></div><div id="page"></div></div>`;
+  const $ = i => root.getElementById(i);
+  let step = p.setupStart || 'cal', accounts = null, drop = new Set(), sure = false, busy = '', bad = '', good = '', users = null, find = '', gone = false, told = '';
+  const h = () => p.hass, S = () => p.setup;
+
+  /* ---------- Reading Home Assistant ---------- */
+  const name = id => h().states[id]?.attributes.friendly_name || id;
+  const ids = dom => Object.keys(h().states).filter(i => dom.includes(i.split('.')[0]) && !h().entities[i]?.hidden && !h().entities[i]?.entity_category).sort((a, b) => name(a).localeCompare(name(b), 'en', { numeric: true }));
+  const from = brand => ids(brand === 'caldav' ? ['calendar'] : ['camera']).filter(i => h().entities[i]?.platform === brand);
+  let known = {};                          // what each brand had before connecting, to spot what is new
+  const areaOf = i => { const e = h().entities[i]; return e?.area_id || h().devices[e?.device_id]?.area_id || ''; };
+  const done = { cal: () => S().calendars.length, cam: () => ids(['camera']).some(p.isShown), dev: () => ids(['light', 'switch', 'fan', 'input_boolean']).some(p.isShown), wx: () => !!S().weather, wall: () => !!S().wall_user, end: () => S().done };
+
+  /* ---------- Saving ---------- */
+  const save = async part => { bad = ''; try { await p.saveSetup({ ...S(), ...part }); } catch (e) { bad = 'That was not saved. Check the connection to Home Assistant and try again.'; } draw(); };
+  const choose = (id, on) => save({ shown: on ? [...new Set([...S().shown, id])] : S().shown.filter(x => x !== id), removed: on ? S().removed.filter(x => x !== id) : [...new Set([...S().removed, id])] });
+
+  /* New calendars and cameras take a few seconds to appear. Switch them on for the owner. */
+  const arrived = async (brand, account) => {
+    if (account) await save({ accounts: [...new Set([...S().accounts || [], account])] });   // remembered for a factory reset
+    const old = known[brand] || []; let fresh = [];
+    for (let i = 0; i < 30 && !gone; i++) { await wait(1000); const now = from(brand).filter(x => !old.includes(x)); if (now.length && now.length === fresh.length) break; fresh = now; }
+    if (!fresh.length) return 'Connected. Nothing has arrived yet, so check back here in a few minutes.';
+    if (brand === 'caldav') await save({ calendars: [...S().calendars, ...fresh] });
+    else await save({ shown: [...new Set([...S().shown, ...fresh])], removed: S().removed.filter(x => !fresh.includes(x)) });
+    return `Connected. ${fresh.length === 1 ? '1 new one is' : fresh.length + ' new ones are'} switched on above.`;
+  };
+  const link = createSignin(h, () => draw(), arrived);
+
+  /* ---------- Pieces of the page ---------- */
+  const sw = (kind, id, on, sub = '') => `<button role="switch" aria-checked="${on}" data-${kind}="${esc(id)}"><span>${esc(name(id))}${sub ? ` <small>${esc(sub)}</small>` : ''}</span></button>`;
+  const field = (label, n, type, more = '') => `<label class="t">${label}<input class="in" id="f-${n}" name="${n}" type="${type}" ${more}></label>`;
+  const send = (kind, text, wait = busy === kind) => `<button class="b go" type="submit" ${wait ? 'disabled' : ''}>${wait ? 'Connecting…' : text}</button>`;
+  // The town near the home's location, so a wrong one is noticed before the first storm
+  let place = null, placeAt = '';
+  const loadPlace = async () => {
+    const k = h().config, at = `${k.latitude},${k.longitude}`; if (at === placeAt && place?.covered != null) return;
+    placeAt = at; place = null; let found = { covered: null };
+    try { found = await h().callWS({ type: 'family_wall/place' }); } catch (e) { /* offline: the numbers are shown instead */ }
+    if (at !== placeAt) return; place = found; if (step === 'wx' || step === 'end') draw();
+  };
+  const placeHtml = () => { const k = h().config, spot = `${Number(k.latitude).toFixed(2)}, ${Number(k.longitude).toFixed(2)}`;
+    return `<p>${!place ? 'Looking up the nearest town…' : place.town ? `This home is near <b>${esc(place.town)}</b>. Weather and storm alerts are for that area.` : place.covered === false ? `The National Weather Service does not cover this home's location (${spot}), so storm alerts will not work. If the home is in the United States, the location is wrong.` : `This home's location is ${spot}. The town name could not be looked up.`} <a href="/config/general" data-go>Change location</a></p>`; };
+  const PAGE = {
+    cal: () => { const c = ids(['calendar']); return `<h2>Whose calendars should show?</h2><p>Connect each Apple account once. Shared calendars come along with it.</p>
+      ${c.length ? `<div class="list">${c.map(i => sw('cal', i, S().calendars.includes(i))).join('')}</div>` : ''}
+      <form data-brand="caldav"><h3>Connect an Apple account</h3><ol><li>Open <a href="https://account.apple.com" target="_blank" rel="noopener">account.apple.com</a> and sign in.</li><li>Go to Sign-In and Security, then App-Specific Passwords.</li><li>Make one named Family Wall and enter it here.</li></ol>
+      ${field('Apple Account email', 'username', 'email', 'required autocomplete="off" autocapitalize="none"')}${field('App-specific password', 'password', 'password', 'required autocomplete="off" placeholder="xxxx-xxxx-xxxx-xxxx"')}${send('caldav', 'Connect calendars', link.busy && link.brand === 'caldav')}</form>`; },
+    cam: () => { const c = ids(['camera']); return `<h2>Which cameras should show?</h2>
+      ${c.length ? `<div class="list">${c.map(i => sw('dev', i, p.isShown(i))).join('')}</div>` : '<p>Pick a brand to connect. No cameras? Skip this step.</p>'}
+      ${link.brand && link.brand !== 'caldav' ? link.html() : link.picker()}`; },
+    dev: () => { const all = ids(['light', 'switch', 'fan', 'input_boolean']), f = find.toLowerCase(), c = all.filter(i => !f || name(i).toLowerCase().includes(f) || h().areas[areaOf(i)]?.name.toLowerCase().includes(f)), rooms = Object.values(h().areas).sort((a, b) => a.name.localeCompare(b.name)); return `<h2>Which lights and outlets should show?</h2><p>Leave off anything that should never be switched off by accident, such as a freezer.</p>
+      ${all.length > 10 ? `<label class="t">Find a light or room<input class="in" id="f-find" data-find type="search" value="${esc(find)}"></label>` : ''}
+      <div class="list" id="devs">${c.map(i => { const on = p.isShown(i), a = areaOf(i); return `<div class="item">${sw('dev', i, on, h().areas[a]?.name || '')}${on ? `<select class="in" id="room-${esc(i)}" data-room="${esc(i)}" aria-label="Room for ${esc(name(i))}"><option value="">No room</option>${rooms.map(r => `<option value="${esc(r.area_id)}"${r.area_id === a ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select>` : ''}</div>`; }).join('') || `<p>${all.length ? 'Nothing matches.' : 'No lights or outlets are connected yet.'}</p>`}</div>
+      <form data-room-new><h3>Add a room</h3>${field('Room name', 'room', 'text', 'required maxlength="30"')}<button class="b" type="submit">Add room</button></form>
+      <h3>Connecting a new brand of switch</h3><p>Every brand signs in differently, so Home Assistant handles this part. Come back here afterward.</p><a class="b" style="display:inline-grid;place-items:center;text-decoration:none" href="/config/integrations/dashboard" data-go>Add a device in Home Assistant</a>`; },
+    wx: () => { const c = ids(['weather']), k = h().config; return `<h2>Weather</h2>
+      ${c.length ? `<label class="t">Forecast<select class="in" id="f-weather" data-weather><option value="">None</option>${c.map(i => `<option value="${esc(i)}"${S().weather === i ? ' selected' : ''}>${esc(name(i))}</option>`).join('')}</select></label>` : '<p>No forecast is connected. In Home Assistant, add the Meteorologisk institutt (Met.no) integration.</p>'}
+      <h3>Severe weather</h3><div class="list"><button role="switch" aria-checked="${S().alerts}" data-alerts><span>Show National Weather Service alerts <small>United States only</small></span></button></div>
+      <h3>Is this the right home?</h3>${placeHtml()}<p>This is not a warning system. Keep phone alerts and a weather radio.</p>`; },
+    wall: () => `<h2>The wall's own login</h2><p>The wall signs in as its own user, so nobody can change Home Assistant from it.</p>
+      ${users === null ? '<p>Loading…</p>' : `${users.length ? `<label class="t">Login for the wall<select class="in" id="f-user" data-user><option value="">Not chosen</option>${users.map(u => `<option value="${esc(u.id)}"${S().wall_user === u.id ? ' selected' : ''}>${esc(u.name)}</option>`).join('')}</select></label>` : ''}
+      <form data-new-user><h3>Create a login</h3>${field('User name', 'username', 'text', 'required value="wall" autocomplete="off" autocapitalize="none"')}${field('Password', 'password', 'password', 'required minlength="8" autocomplete="new-password"')}<p>Write this down. You will enter it once in the wall's kiosk add-on.</p>${send('user', 'Create login')}</form>`}`,
+    end: () => { const n = i => i.length, cams = ids(['camera']).filter(p.isShown), devs = ids(['light', 'switch', 'fan', 'input_boolean']).filter(p.isShown), row = (t, v, s) => `<div class="list"><button data-step="${s}"><span>${t} <small>${v}</small></span></button></div>`; return `<h2>${S().done ? 'Everything is saved' : 'Ready to go'}</h2><p>You can come back and change any of this from Family Wall settings.</p>
+      <ul>${[[`${n(S().calendars)} calendars`, n(S().calendars)], [`${n(cams)} cameras`, 1], [`${n(devs)} lights and outlets`, 1], [S().weather ? 'Weather forecast on' : 'No weather forecast', 1], [S().wall_user ? 'Wall login chosen' : 'No wall login yet. The wall needs one to run by itself.', 1]].map(x => `<li>${esc(x[0])}</li>`).join('')}</ul>${placeHtml()}${n(S().calendars) ? '' : '<p class="bad">Choose at least one calendar first.</p>'}<h3>Starting over?</h3><button class="b" data-step="reset">Factory reset…</button>`; },
+  };
+  /* ---------- Factory reset ---------- */
+  const WALL_BRANDS = ['caldav', ...Object.keys(CAMERA_BRANDS)];
+  const loadAccounts = async () => {
+    try { accounts = (await h().callWS({ type: 'config_entries/get' })).filter(a => WALL_BRANDS.includes(a.domain)); } catch (e) { accounts = []; bad = 'Could not read the list of connected accounts.'; }
+    drop = new Set(accounts.filter(a => (S().accounts || []).includes(a.entry_id)).map(a => a.entry_id)); draw();   // accounts connected some other way start switched off
+  };
+  PAGE.reset = () => `<h2>Factory reset</h2><p>Use this to hand the wall to another family, or to start over. It cannot be undone.</p>
+    <h3>This erases</h3><ul><li>Which calendars, cameras, lights and weather to show</li><li>Colors, names, layout and the settings PIN</li></ul>
+    <h3>Accounts to disconnect</h3>${accounts === null ? '<p>Loading…</p>' : accounts.length ? `<div class="list">${accounts.map(a => `<button role="switch" aria-checked="${drop.has(a.entry_id)}" data-account="${esc(a.entry_id)}"><span>${esc(a.title)} <small>${esc(a.domain === 'caldav' ? 'Calendar' : CAMERA_BRANDS[a.domain]?.name || a.domain)}</small></span></button>`).join('')}</div><p>These are removed from all of Home Assistant, not only the wall. Accounts connected outside this setup start switched off.</p>` : '<p>No calendar or camera accounts are connected.</p>'}
+    <h3>This stays</h3><ul><li>Home Assistant, its lights, rooms and automations</li><li>The wall’s login, so the screen starts again after the next setup</li></ul>
+    <button class="b danger" data-erase ${busy || accounts === null ? 'disabled' : ''}>${busy === 'reset' ? 'Erasing…' : sure ? 'Tap again to erase' : 'Erase and start over'}</button>`;
+  const erase = async () => {
+    if (!sure) { sure = true; draw(); setTimeout(() => { if (sure && busy !== 'reset') { sure = false; draw(); } }, 6000); return; }
+    sure = false; busy = 'reset'; bad = good = ''; draw(); const stuck = [];
+    for (const id of drop) try { await h().callApi('DELETE', 'config/config_entries/entry/' + id); } catch (e) { stuck.push(accounts.find(a => a.entry_id === id)?.title); }
+    busy = '';
+    if (stuck.length) { await loadAccounts(); bad = `Nothing else was erased, because Home Assistant could not disconnect ${stuck.join(' and ')}. Try again, or switch it off here to keep it.`; return draw(); }
+    try { await p.factoryReset(); await wait(300); known = {}; go('cal'); good = 'Everything is erased. You can set up the wall again here.'; } catch (e) { bad = 'The setup was not erased. Check the connection and try again.'; }
+    draw();
+  };
+  const draw = () => {
+    if (gone) return; const m = link.message, tab = { caldav: 'cal' }[link.brand] || 'cam', showBad = bad || (step === tab ? m.bad : ''), showGood = good || (step === tab || step === 'cam' && !link.brand ? m.good : '');
+    // Keep anything half-typed, except when a form was just sent
+    const keep = Object.fromEntries([...root.querySelectorAll('#page input:not([type=checkbox])')].filter(i => i.id && !i.dataset.clear && i.value).map(i => [i.id, i.value])), at = root.activeElement?.id, i = STEPS.findIndex(s => s[0] === step);
+    $('steps').innerHTML = STEPS.map(([k, t]) => `<button data-step="${k}" class="${done[k]() ? 'ok' : ''}" ${k === step ? 'aria-current="step"' : ''}>${t}</button>`).join('');
+    $('page').innerHTML = `${PAGE[step]()}${showBad ? `<p class="bad" role="alert">${esc(showBad)}</p>` : ''}${showGood ? `<p class="good" role="status">${esc(showGood)}</p>` : ''}<div class="nav">${step === 'reset' ? '<button class="b" data-step="end">Cancel</button>' : i ? '<button class="b" data-move="-1">Back</button>' : S().done ? '<button class="b" data-close>Close</button>' : ''}${step === 'reset' ? '' : step === 'end' ? `<button class="b go" data-finish ${S().calendars.length ? '' : 'disabled'}>${S().done ? 'Done' : 'Finish setup'}</button>` : '<button class="b go" data-move="1">Next</button>'}</div>`;
+    for (const [k, v] of Object.entries(keep)) { const el = $(k); if (el && !el.dataset.find) el.value = v; }
+    if (at) $(at)?.focus({ preventScroll: true });
+    if ((showBad || showGood) && (showBad + showGood) !== told) root.querySelector('#page .bad[role], #page .good')?.scrollIntoView({ block: 'center' });
+    told = showBad + showGood;
+  };
+  const go = s => { step = s; sure = false; bad = good = ''; if (link.busy) link.clear(); else link.cancel(); draw(); host.scrollTop = 0; if (s === 'wall' && users === null) loadUsers(); if (s === 'wx' || s === 'end') loadPlace(); if (s === 'reset') { accounts = null; loadAccounts(); } };
+  const loadUsers = async () => { try { users = (await h().callWS({ type: 'config/auth/list' })).filter(u => !u.system_generated && u.is_active && !u.is_owner && !u.group_ids.includes('system-admin')); } catch (e) { users = []; bad = 'Could not read the list of logins.'; } draw(); };
+
+  /* ---------- Taps, choices and forms ---------- */
+  const onClick = e => {
+    const away = e.target.closest('a[data-go]');
+    if (away) { e.preventDefault(); history.pushState(null, '', away.getAttribute('href')); dispatchEvent(new CustomEvent('location-changed', { detail: { replace: false } })); return; }
+    const t = e.target.closest('button'); if (!t || t.type === 'submit' && t.form) return; const d = t.dataset, on = t.getAttribute('aria-checked') !== 'true';
+    if (d.brandPick) { known[d.brandPick] = from(d.brandPick); link.start(d.brandPick); }
+    else if ('brandCancel' in d) { link.cancel(); draw(); }
+    else if ('erase' in d) { if (busy !== 'reset') erase(); }
+    else if (d.account) { on ? drop.add(d.account) : drop.delete(d.account); sure = false; draw(); }
+    else if (d.menu) link.pick(d.menu);
+    else if (d.step) go(d.step);
+    else if (d.move) go(STEPS[STEPS.findIndex(s => s[0] === step) + +d.move][0]);
+    else if (d.cal) save({ calendars: on ? [...S().calendars, d.cal] : S().calendars.filter(x => x !== d.cal) });
+    else if (d.dev) choose(d.dev, on);
+    else if ('alerts' in d) save({ alerts: on });
+    else if ('finish' in d) p.saveSetup({ ...S(), done: true }).then(() => p.closeSetup()).catch(() => { bad = 'That was not saved. Try again.'; draw(); });
+    else if ('close' in d) p.closeSetup();
+  };
+  const onChange = async e => {
+    const { room, weather, user } = e.target.dataset, v = e.target.value;
+    if (weather !== undefined) save({ weather: v || null });
+    else if (user !== undefined) save({ wall_user: v || null });
+    else if (room) {                       // rooms belong to the device when there is one
+      const dev = h().entities[room]?.device_id; bad = '';
+      try { await h().callWS(dev ? { type: 'config/device_registry/update', device_id: dev, area_id: v || null } : { type: 'config/entity_registry/update', entity_id: room, area_id: v || null }); await wait(400); } catch (err) { bad = 'Home Assistant could not move that one to a room.'; }
+      draw();
+    }
+  };
+  const onInput = e => { if ('find' in e.target.dataset) { find = e.target.value; draw(); const f = $('f-find'); f.value = find; f.focus(); f.setSelectionRange(find.length, find.length); } };
+  const onSubmit = async e => {
+    e.preventDefault(); const f = e.target, v = Object.fromEntries(new FormData(f)), t = s => String(s || '').trim();
+    if (f.dataset.brand && f.dataset.brand !== 'caldav') return link.submit(f);
+    f.querySelectorAll('input[type=password]').forEach(i => { i.value = ''; i.dataset.clear = 1; });   // secrets leave the page as soon as they are sent
+    if (f.dataset.brand) { if (!link.busy) { known.caldav = from('caldav'); link.apple(t(v.username), t(v.password)); } }
+    else if ('roomNew' in f.dataset) { bad = good = ''; try { await h().callWS({ type: 'config/area_registry/create', name: t(v.room) }); f.room.dataset.clear = 1; await wait(400); good = `${t(v.room)} added. Choose it for a light above.`; } catch (err) { bad = 'That room could not be added. It may already exist.'; } draw(); }
+    else if ('newUser' in f.dataset) {
+      if (busy) return; busy = 'user'; bad = good = ''; draw(); let id;
+      try {
+        id = (await h().callWS({ type: 'config/auth/create', name: t(v.username), group_ids: ['system-users'], local_only: true })).user.id;
+        await h().callWS({ type: 'config/auth_provider/homeassistant/create', user_id: id, username: t(v.username).toLowerCase(), password: v.password });
+        await p.saveSetup({ ...S(), wall_user: id }); good = 'Login created. It only works on the home network and cannot change Home Assistant.';
+      } catch (err) { if (id) h().callWS({ type: 'config/auth/delete', user_id: id }).catch(() => {}); bad = 'That login could not be created. The name may already be in use.'; }
+      busy = ''; loadUsers();
+    }
+  };
+  const on = [['click', onClick], ['change', onChange], ['input', onInput], ['submit', onSubmit]]; on.forEach(([k, f]) => root.addEventListener(k, f));
+  draw(); if (step === 'reset') loadAccounts();
+  let seen = '';
+  return {
+    /* Redraw when lights, cameras or calendars come or go, but not while someone is typing or picking */
+    refresh() { const now = JSON.stringify([ids(['calendar', 'camera', 'light', 'switch', 'fan', 'input_boolean', 'weather']).map(i => name(i) + areaOf(i)), Object.keys(h().areas), S()]); if (now === seen) return; seen = now; if (!busy && !link.busy && !root.activeElement?.matches('input,select')) draw(); },
+    destroy() { gone = true; link.cancel(); on.forEach(([k, f]) => root.removeEventListener(k, f)); },
+  };
+}

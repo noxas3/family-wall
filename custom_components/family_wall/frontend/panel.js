@@ -1,0 +1,228 @@
+/* ================= CONNECTS THE WALL TO HOME ASSISTANT =================
+   Home Assistant creates <family-wall-panel> and keeps its "hass" property up to date.
+   This file turns that into the plain data that wall.js draws. */
+import { createWall } from './wall.js';
+import { createSetup } from './setup.js';
+import { qrSvg } from './qr.js';
+import { readUpdate } from './update.js';
+
+/* Home Assistant's weather names on the left, our scenes on the right */
+const SCENE = { sunny:'clear', 'clear-night':'clear', partlycloudy:'partly', cloudy:'cloudy', exceptional:'cloudy', fog:'fog', rainy:'rain', pouring:'rain', hail:'rain', lightning:'storm', 'lightning-rainy':'storm', snowy:'snow', 'snowy-rainy':'snow', windy:'wind', 'windy-variant':'wind' };
+const WORDS = { sunny:'Sunny', 'clear-night':'Clear', partlycloudy:'Partly cloudy', cloudy:'Cloudy', exceptional:'Unusual weather', fog:'Fog', rainy:'Rain', pouring:'Heavy rain', hail:'Hail', lightning:'Thunderstorms', 'lightning-rainy':'Thunderstorms', snowy:'Snow', 'snowy-rainy':'Wintry mix', windy:'Windy', 'windy-variant':'Windy' };
+const ICON = { clear:'sun', partly:'cloud', cloudy:'gray', fog:'fog', rain:'rain', storm:'storm', snow:'snow', wind:'wind' };
+const COLORS = ['#a8325a', '#1b68ad', '#7a45ab', '#23734a', '#a1500f', '#5b6170', '#0f7178', '#8a3b2e'];
+const SNAP_GAP = 60000;                    // ask a battery camera for a new picture at most once a minute
+/* Cameras on the home network can be asked for pictures often. Cloud brands and battery cameras cannot. */
+const LOCAL = new Set(['reolink', 'unifiprotect', 'tplink', 'onvif', 'amcrest', 'axis', 'foscam', 'hikvision', 'generic', 'mjpeg']);
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+class FamilyWallPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.events = []; this.forecast = []; this.pics = {}; this.asked = {}; this.taps = {}; this.server = null; this.sig = '';
+  }
+  get hass() { return this._hass; }
+  get setup() { return this.server.setup; }
+  set hass(h) { this._hass = h; this.begin(); this.soon(); }
+  connectedCallback() { this.alive = true; this.begin(); }
+  disconnectedCallback() {
+    this.alive = false; this.running = false; this.sig = ''; this.mode = '';
+    if (this.back) this._hass.connection.removeEventListener('ready', this.back);
+    for (const k of Object.keys(this.links || {})) this.unfollow(k);
+    clearTimeout(this.again);
+    clearInterval(this.timer); clearInterval(this.watching); clearTimeout(this.pending); this.pending = 0; this.ro?.disconnect(); this.wall?.destroy(); this.page?.destroy(); this.wall = this.page = null; this.server = null;
+  }
+
+  /* ---------- Start once Home Assistant has given us everything ---------- */
+  begin() {
+    if (this.running || !this.alive || !this._hass) return;
+    this.running = true;
+    if (!document.getElementById('family-wall-font')) {   // the font file sits beside this one, so no internet is needed
+      const s = document.createElement('style'); s.id = 'family-wall-font';
+      s.textContent = `@font-face{font-family:Figtree;font-weight:300 900;src:url(${new URL('figtree.woff2', import.meta.url)}) format('woff2')}`;
+      document.head.append(s);
+    }
+    this.style.cssText = 'display:block;height:100vh;height:100dvh;overflow:auto';
+    this.follow('main', m => this.news(m), { type: 'family_wall/subscribe' });
+    this.back = () => { for (const k in this.links) this.follow(k, ...this.links[k].ask); this.loadEvents(); };   // Home Assistant restarted
+    this._hass.connection.addEventListener('ready', this.back);
+    this.ro = new ResizeObserver(() => this.layout()); this.ro.observe(this);
+    // iCloud slows down or blocks accounts that ask too often, so check calendars every 15 minutes
+    let n = 0; this.timer = setInterval(() => { if (++n % 3 === 0) this.loadEvents(); this.push();
+      // The wall never sleeps, so once a night it reloads itself to free up memory
+      if (n > 24 && this.mode === 'wall' && this._hass.user.id === this.server?.setup.wall_user && new Date().getHours() === 3 && this._hass.connected) location.reload();
+    }, 300000);
+  }
+
+  /* Listen for live updates. After a power cut Home Assistant can answer before everything
+     in it has started, so keep trying every five seconds until it works */
+  follow(k, fn, msg) {
+    this.links ||= {}; this.unfollow(k);
+    const l = this.links[k] = { ask: [fn, msg] };
+    const go = () => this._hass.connection.subscribeMessage(m => { if (this.links[k] === l) fn(m); }, msg, { resubscribe: false })
+      .then(stop => { if (this.links[k] === l) l.stop = stop; else stop().catch(() => {}); })
+      .catch(() => { if (this.links[k] === l) l.timer = setTimeout(go, 5000); });
+    go();
+  }
+  unfollow(k) { const l = this.links?.[k]; if (!l) return; delete this.links[k]; clearTimeout(l.timer); try { l.stop?.()?.catch?.(() => {}); } catch (e) { /* already disconnected */ } }
+
+  /* ---------- The server sent new settings, setup or alerts ---------- */
+  news(m) {
+    // After an update this page is still running the old code, so load the new one. Tried once per version.
+    const mine = /\/family_wall\/([^/]+)\//.exec(import.meta.url)?.[1];
+    if (m.version && mine && m.version !== mine) { let tried = m.version; try { tried = sessionStorage.familyWall; sessionStorage.familyWall = m.version; } catch (e) { /* storage is off */ } if (tried !== m.version) return location.reload(); }
+    const was = this.server?.setup; this.server = m; const now = m.setup;
+    if (String(was?.calendars) !== String(now.calendars)) { this.events = this.events.filter(e => now.calendars.includes(e.p)); this.loadEvents(); }
+    if (was?.weather !== now.weather) {    // follow a different forecast
+      this.unfollow('forecast'); this.forecast = [];
+      if (now.weather) this.follow('forecast', f => { this.forecast = f.forecast || []; this.push(); }, { type: 'weather/subscribe_forecast', forecast_type: 'daily', entity_id: now.weather });
+    }
+    this.layout(); this.push();
+  }
+
+  /* ---------- Decide what this person on this screen should see ---------- */
+  layout() {
+    if (!this.server || !this.alive) return;
+    const u = this._hass.user, su = this.setup, kiosk = !!su.wall_user && u?.id === su.wall_user;
+    const mode = u?.is_admin && (!su.done || this.setupOpen) ? 'setup' : !su.done ? 'wait' : kiosk || this.clientWidth >= 900 ? 'wall' : 'phone';
+    // The wall login covers the whole screen, including Home Assistant's own menu
+    this.style.cssText = kiosk ? 'display:block;position:fixed;inset:0;z-index:9999;background:#000;overflow:auto' : 'display:block;height:100vh;height:100dvh;overflow:auto';
+    if (mode === this.mode) return;
+    this.mode = mode; this.wall?.destroy(); this.page?.destroy(); this.wall = this.page = null; this.sig = '';
+    if (mode === 'setup') this.page = createSetup(this, this);
+    else if (mode === 'wait') { const r = this.shadowRoot || this.attachShadow({ mode: 'open' }); const link = this.server.phone_link; r.innerHTML = `<style>.qr{width:min(42vmin,460px);height:auto;border-radius:3vmin;margin:3.5vmin auto 2.5vmin;display:block}</style><div style="height:100%;display:grid;place-content:center;text-align:center;padding:24px;box-sizing:border-box;background:#0b5f73;color:#fff;font:500 clamp(18px,2.8vmin,32px)/1.4 Figtree,system-ui,sans-serif"><h1 style="font-size:clamp(34px,6.5vmin,76px);line-height:1.1;margin:0 0 14px">Almost ready</h1><p style="margin:0;max-width:30em">${link ? 'Scan this with a phone on the home Wi-Fi to finish setup. Sign in as the owner.' : 'On a phone, open the Home Assistant app as the owner and choose Family wall to finish setup.'} This screen will start by itself.</p>${link ? `${qrSvg(link, 'Code that opens Family Wall on a phone')}<p style="margin:0">Or open the Home Assistant app and choose Family wall from the menu.</p>` : ''}</div>`; }
+    else { this.wall = createWall(this, this.api(), mode); }
+    this.push();
+  }
+  /* Which version is running, and what the Marketplace offers */
+  updateInfo() { return readUpdate(this._hass, this.server.version); }
+  saveSetup(setup) { this.server = { ...this.server, setup }; return this._hass.callWS({ type: 'family_wall/setup', setup }); }
+  factoryReset() { return this._hass.callWS({ type: 'family_wall/factory_reset' }); }
+  closeSetup() { this.setupOpen = false; this.layout(); }
+
+  /* ---------- What the wall can ask Home Assistant to do ---------- */
+  api() {
+    const call = (...a) => this._hass.callService(...a), admin = this._hass.user?.is_admin;
+    return {
+      openSetup: admin ? start => { this.setupStart = start; this.setupOpen = true; this.layout(); } : undefined,
+      setupHint: 'To add a calendar, camera or light, open Family wall on a phone signed in as the owner.',
+      phoneLink: () => this.server.phone_link,
+      // Updates come from GitHub through Home Assistant's Marketplace. Owner only.
+      update: admin ? {
+        check: () => this._hass.callWS({ type: 'marketplace/repository/refresh', repository: this.updateInfo().repo }),
+        install: () => call('update', 'install', { entity_id: this.updateInfo().entity }),
+        restart: () => call('homeassistant', 'restart'),
+      } : undefined,
+      save: settings => this._hass.callWS({ type: 'family_wall/save', settings }),
+      toggle: id => call('homeassistant', 'toggle', { entity_id: id }),
+      allOff: ids => ids.length ? call('homeassistant', 'turn_off', { entity_id: ids }) : null,
+      checkPin: pin => this._hass.callWS({ type: 'family_wall/pin', action: 'check', pin }),
+      setPin: pin => this._hass.callWS(pin ? { type: 'family_wall/pin', action: 'set', pin } : { type: 'family_wall/pin', action: 'clear' }),
+      // Opening a camera: take a new picture where the brand allows it
+      snapshot: async id => {
+        if (Date.now() - (this.asked[id] || 0) < SNAP_GAP) return 'This picture is less than a minute old';
+        const brand = this._hass.entities[id]?.platform, old = this.stamp(id); this.asked[id] = Date.now();
+        if (brand === 'blink') await call('blink', 'trigger_camera', { entity_id: id });
+        else if (!LOCAL.has(brand)) return 'This is the latest picture';
+        for (let i = 0; i < 3; i++) {      // a camera needs a few seconds to wake, take and send it
+          if (brand === 'blink') { await wait(5000); await call('homeassistant', 'update_entity', { entity_id: id }); await wait(500); }
+          else { await wait(1500); this.taps[id] = (this.taps[id] || 0) + 1; await this.picture(id); }
+          if (this.stamp(id) !== old) return '';
+        }
+        return 'No new picture yet. Showing the last one.';
+      },
+      // While a plugged-in local camera is open full size, fetch a picture every second
+      watch: id => { clearInterval(this.watching); this.watched = id; if (id && !this.sleepy(id)) this.watching = setInterval(() => this.picture(id), 1000); },
+    };
+  }
+
+  /* ---------- Calendars ---------- */
+  async loadEvents() {
+    if (!this.server) return;
+    const a = new Date(); a.setHours(0, 0, 0, 0); const b = new Date(a); b.setDate(b.getDate() + 8);
+    const day = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };   // all-day dates are local, not UTC
+    let missed = false;
+    const lists = await Promise.all(this.setup.calendars.map(async id => {
+      try {
+        const got = await this._hass.callApi('GET', `calendars/${id}?start=${encodeURIComponent(a.toISOString())}&end=${encodeURIComponent(b.toISOString())}`);
+        return got.map(e => { const all = !!e.start.date; return { p: id, title: e.summary || 'Busy', all, start: all ? day(e.start.date) : new Date(e.start.dateTime), end: all ? day(e.end.date) : new Date(e.end.dateTime) }; });
+      } catch (err) { missed = true; return this.events.filter(e => e.p === id); }    // keep the last good events if a calendar cannot be reached
+    }));
+    // A calendar that did not answer is tried again after 20 seconds, then waits twice as long each time, up to 15 minutes
+    clearTimeout(this.again); this.tries = missed ? (this.tries || 0) + 1 : 0;
+    if (missed && this.alive) this.again = setTimeout(() => this.loadEvents(), Math.min(900, 20 * 2 ** (this.tries - 1)) * 1000);
+    this.events = lists.flat(); this.sig = ''; this.push();
+  }
+
+  /* ---------- Lights, outlets and cameras chosen in setup.
+     A device labeled "Wall Display" in Home Assistant is included too, unless setup switched it off ---------- */
+  isShown = id => {
+    const su = this.setup, h = this._hass, e = h.entities[id], L = 'wall_display';
+    if (su.removed.includes(id)) return false;
+    return su.shown.includes(id) || !!e?.labels?.includes(L) || !!(h.devices[e?.device_id]?.labels?.includes(L) && !e.entity_category && !e.hidden);
+  };
+  labeled() {
+    const h = this._hass;
+    return Object.keys(h.states).filter(id => /^(light|switch|fan|input_boolean|camera)\./.test(id) && this.isShown(id)).map(id => {
+      const e = h.entities[id] || {}, area = h.areas[e.area_id || h.devices[e.device_id]?.area_id]?.name || 'Other';
+      return { id, dom: id.split('.')[0], e, s: h.states[id], area };
+    });
+  }
+  name(x) { return (x.s.attributes.friendly_name?.trim() || x.id.split('.')[1].replace(/_/g, ' ')).replace(new RegExp(`^${x.area.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+(?=\\S)`, 'i'), '').replace(/ (fluent|last recording|live view|live stream)$/i, '').replace(/^./, c => c.toUpperCase()); }
+
+  /* ---------- Camera pictures. Loaded in the background, then swapped in, so tiles never flash ---------- */
+  /* True for cloud brands and battery cameras: they are never asked for pictures on a timer */
+  sleepy(id) {
+    const h = this._hass, e = h.entities[id]; if (!LOCAL.has(e?.platform)) return true;
+    return !!e.device_id && Object.entries(h.entities).some(([k, x]) => x.device_id === e.device_id && h.states[k]?.attributes.device_class === 'battery');
+  }
+  /* Changes whenever there is a new picture to fetch */
+  stamp(id) {
+    const a = this._hass.states[id]?.attributes || {};
+    if (!this.sleepy(id)) return Math.floor(Date.now() / (this.watched === id ? 1000 : 10000));
+    return a.thumbnail || a.image_updated || a.last_video_id || 'tap' + (this.taps[id] || 0);
+  }
+  async picture(id) {
+    const s = this._hass.states[id], key = String(this.stamp(id)), p = this.pics[id] ||= {};
+    if (p.key === key || p.busy || !s?.attributes.entity_picture || Date.now() < (p.retry || 0)) return;
+    p.busy = true;
+    try {
+      const r = await fetch(this._hass.hassUrl(s.attributes.entity_picture), { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw 0;
+      const url = URL.createObjectURL(await r.blob()), old = p.url; p.url = url; p.key = key; if (old) setTimeout(() => URL.revokeObjectURL(old), 5000);
+    } catch (e) { p.retry = Date.now() + 30000; }
+    p.busy = false; this.push();
+  }
+
+  /* ---------- Gather everything and redraw only when something the wall shows has changed ---------- */
+  soon() { if (!this.pending) this.pending = setTimeout(() => { this.pending = 0; this.push(); }, 150); }
+  push() {
+    if (this.page) return this.page.refresh();
+    if (!this.wall || !this.server) return;
+    const h = this._hass, st = h.states, items = this.labeled(), rooms = {};
+    for (const x of items.filter(x => x.dom !== 'camera')) (rooms[x.area] ||= []).push({ id: x.id, name: this.name(x), icon: x.dom === 'light' ? 'bulb' : 'plug', on: x.s.state === 'on', ok: x.s.state !== 'unavailable' });
+    const cams = items.filter(x => x.dom === 'camera').map(x => { this.picture(x.id); const t = x.s.attributes, ts = /[?&]ts=(\d{10})/.exec(t.thumbnail || ''), when = ts ? new Date(ts[1] * 1000) : t.triggered_at || t.image_updated ? new Date(t.triggered_at || t.image_updated) : null; return { id: x.id, name: this.name(x), src: this.pics[x.id]?.url, when: when && !isNaN(when) ? when : null, still: this.sleepy(x.id) }; }).sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+    const w = st[this.setup.weather], a = w?.attributes, good = w && !['unavailable', 'unknown'].includes(w.state), r = v => v == null ? null : Math.round(v);
+    const days = this.forecast.slice(0, 5).map((f, i) => { const d = new Date(f.datetime); return { ic: ICON[SCENE[f.condition]] || 'cloud', hi: r(f.temperature), lo: r(f.templow), label: d.toDateString() === new Date().toDateString() ? 'Today' : d.toLocaleDateString('en-US', { weekday: 'short' }) }; });
+    const elev = st['sun.sun']?.attributes.elevation ?? 30;
+    const al = this.server.alerts[0], until = al?.until && new Date(al.until);
+    // Hurricane warnings start long before the wind does. Show the hurricane only once it is really blowing.
+    const mph = (a?.wind_speed ?? 0) * ({ 'km/h': .621, 'm/s': 2.237, kn: 1.151, 'ft/s': .682 }[a?.wind_speed_unit] ?? 1);
+    let cond = good ? SCENE[w.state] || 'partly' : 'partly';
+    if (al?.scene === 'hurricane' ? mph >= 39 : al?.scene) cond = al.scene;
+    const data = {
+      cond, phase: elev < -6 ? 'night' : elev < 8 ? 'sunset' : 'day',
+      wx: good ? { t: r(a.temperature), text: WORDS[w.state] || w.state, hi: days[0]?.hi, lo: days[0]?.lo, days } : null,
+      alert: al ? { id: al.id, title: al.event, scene: al.scene, sub: [al.instruction, until && `Until ${until.toLocaleString('en-US', { hour: 'numeric', minute: '2-digit', ...(until - Date.now() > 72e6 ? { weekday: 'short' } : {}) })}`].filter(Boolean).join('. ') } : null,
+      update: h.user?.is_admin ? this.updateInfo() : null,
+      season: this.server.season || null, mph: a?.wind_speed == null ? null : Math.round(mph),
+      calOk: !this.tries, alertsOk: this.server.alerts_ok, online: h.connected,
+      people: this.setup.calendars.map((id, i) => ({ id, name: st[id]?.attributes.friendly_name || id.split('.')[1], color: COLORS[i % COLORS.length] })),
+      events: this.events, cams,
+      rooms: Object.entries(rooms).sort(([a], [b]) => (a === 'Other') - (b === 'Other') || a.localeCompare(b)).map(([name, items]) => ({ name, items: items.sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true })) })),
+    };
+    const sig = JSON.stringify([data, this.server.settings, this.server.locked, Math.floor(Date.now() / 300000)]);
+    if (sig === this.sig) return; this.sig = sig;
+    this.wall.update(data, this.server.settings, this.server.locked);
+  }
+}
+if (!customElements.get('family-wall-panel')) customElements.define('family-wall-panel', FamilyWallPanel);

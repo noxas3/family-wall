@@ -1,0 +1,519 @@
+"""Family Wall: a touchscreen calendar and smart home panel for Home Assistant.
+
+What this file does:
+  1. Adds the wall screen to Home Assistant as a panel. Everything else is set up there.
+  2. Saves two things in Home Assistant's own storage, so they survive restarts and are
+     part of every backup: the setup (which calendars, cameras and lights to show) and
+     the homeowner's choices (colors, names, layout).
+  3. Checks the National Weather Service for alerts at the home's location.
+  4. Reads daily temperatures for the home's area from NOAA's regional climate centers, so
+     the trees and grass on the wall match the season outside. See season.py.
+
+Apple and Blink passwords never come through this file. The setup page hands them
+straight to Home Assistant's own CalDAV and Blink integrations.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import date, timedelta
+import hashlib
+import json
+import logging
+from pathlib import Path
+import secrets
+import time
+from typing import Any
+
+import aiohttp
+
+try:  # Newer Home Assistant versions
+    import probatio as vol
+except ImportError:  # Older versions
+    import voluptuous as vol
+
+from homeassistant.components import frontend, panel_custom, websocket_api
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.network import NoURLAvailableError, get_url
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from .alerts import parse_alerts
+from .season import plants
+
+_LOGGER = logging.getLogger(__name__)
+
+DOMAIN = "family_wall"
+VERSION = "0.5.0"  # Keep the same as manifest.json. The tests check this.
+NWS_URL = "https://api.weather.gov/alerts/active"
+POINT_URL = "https://api.weather.gov/points"  # Names the town nearest to the home
+ALERT_EVERY = timedelta(seconds=60)
+TEMPS_URL = "https://data.rcc-acis.org/GridData"  # Free, no account. Mainland US only.
+SEASON_EVERY = timedelta(hours=6)
+# The HAOSKiosk add-on takes commands here, only from this same machine
+KIOSK_URL = "http://127.0.0.1:8080"
+KIOSK_WAITS = (6, 10, 15, 30, 60, 120, 300)  # Seconds between tries to wake it
+ALERT_STALE = 600  # Seconds without a good check before the wall says alerts are offline
+MAX_SETTINGS = 20_000  # Characters. Stops a bug or a bad client from filling storage.
+
+PANEL = "family-wall"
+
+# What the setup page may save. Anything else is refused.
+SETUP_SCHEMA = vol.Schema(
+    {
+        vol.Optional("done", default=False): bool,
+        vol.Optional("calendars", default=[]): [cv.entity_id],
+        vol.Optional("weather", default=None): vol.Any(None, cv.entity_id),
+        vol.Optional("alerts", default=True): bool,
+        # The non-admin login used by the wall. It gets the full-screen view.
+        vol.Optional("wall_user", default=None): vol.Any(None, cv.string),
+        # Lights, outlets and cameras switched on or off in the setup page
+        vol.Optional("shown", default=[]): [cv.entity_id],
+        vol.Optional("removed", default=[]): [cv.entity_id],
+        # Accounts connected from the setup page, so a factory reset knows which are its own
+        vol.Optional("accounts", default=[]): [cv.string],
+    }
+)
+
+UNLOCK_FOR = 600  # Seconds the wall may change the PIN after it was entered
+
+
+class Wall:
+    """Everything the wall remembers while Home Assistant is running."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.hass = hass
+        self.store: Store[dict[str, Any]] = Store(hass, 1, DOMAIN)
+        self.setup: dict[str, Any] = SETUP_SCHEMA({})
+        self.settings: dict[str, Any] = {}
+        self.pin: dict[str, str] | None = None
+        self.alerts: list[dict[str, Any]] = []
+        self.alerts_on = False
+        self.last_good = 0.0
+        self.listeners: set[Any] = set()
+        self.misses = 0
+        self.wait_until = 0.0
+        self.pin_lock = asyncio.Lock()  # PIN tries are handled one at a time
+        self.unlocked: dict[str | None, float] = {}  # Logins that entered the PIN, and until when
+        self.stop_timer: Any = None
+        self.season: dict[str, Any] | None = None  # What the plants are doing
+        self.temps_store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}_temps")
+        self._last_sent: str | None = None
+        self.screens: set[Any] = set()  # Open pages signed in as the wall
+        self.waking: asyncio.Task[None] | None = None
+
+    async def load(self) -> None:
+        saved = await self.store.async_load() or {}
+        self.setup = SETUP_SCHEMA(saved.get("setup") or {})
+        self.settings = saved.get("settings") or {}
+        self.pin = saved.get("pin")
+
+    async def save(self) -> None:
+        await self.store.async_save(
+            {"setup": self.setup, "settings": self.settings, "pin": self.pin}
+        )
+
+    def snapshot(self) -> dict[str, Any]:
+        """What each open screen needs to know. Never includes the PIN."""
+        return {
+            "setup": self.setup,
+            "settings": self.settings,
+            "locked": self.pin is not None,
+            "alerts": self.alerts,
+            "phone_link": self.phone_link(),
+            "season": self.season,
+            "version": VERSION,  # Lets an open screen notice an update and reload itself
+            "alerts_ok": not self.alerts_on
+            or time.monotonic() - self.last_good < ALERT_STALE,
+        }
+
+    @callback
+    def watch_kiosk(self) -> None:
+        """Make sure the wall's screen comes up.
+
+        The kiosk opens its page once and then waits ten minutes to try again. If it
+        starts before Home Assistant is ready, or refreshes during a restart, it would
+        sit on an error page. So when the wall is not connected, ask it to open again.
+        """
+        if self.waking is None or self.waking.done():
+            self.waking = self.hass.async_create_background_task(
+                self._wake_kiosk(), "family_wall_kiosk"
+            )
+
+    async def _wake_kiosk(self) -> None:
+        web = async_get_clientsession(self.hass)
+        for wait in KIOSK_WAITS:
+            await asyncio.sleep(wait)
+            if self.screens or not self.setup["wall_user"]:
+                return
+            try:
+                async with asyncio.timeout(5):
+                    # Only a kiosk answers this, so nothing else on this port is touched
+                    reply = await web.get(f"{KIOSK_URL}/is_display_on")
+                    if reply.status != 200 or "display_on" not in await reply.text():
+                        return
+                    await web.post(f"{KIOSK_URL}/launch_url", json={})
+                _LOGGER.debug("The wall was not connected, so the kiosk was asked to reopen it")
+                await asyncio.sleep(8)
+                if not self.screens:  # Reopening was not enough, so also refresh
+                    async with asyncio.timeout(5):
+                        await web.post(f"{KIOSK_URL}/refresh_browser", json={})
+            except (TimeoutError, aiohttp.ClientError, UnicodeDecodeError):
+                continue  # No kiosk here, or it has not started yet
+
+    def phone_link(self) -> str | None:
+        """The address a phone on the home network can open, for the QR code."""
+        try:
+            home = get_url(self.hass, allow_external=False, allow_cloud=False)
+        except NoURLAvailableError:
+            return None
+        return f"{home}/{DOMAIN}/open"
+
+    @callback
+    def tell(self) -> None:
+        """Send the latest state to every open screen, if anything changed."""
+        data = self.snapshot()
+        packed = json.dumps(data, sort_keys=True)
+        if packed == self._last_sent:
+            return
+        self._last_sent = packed
+        for send in list(self.listeners):
+            send(data)
+
+    @callback
+    def start_alerts(self) -> None:
+        """Turn the weather alert checks on or off to match the setup."""
+        want = self.setup["done"] and self.setup["alerts"]
+        if want == self.alerts_on:
+            return
+        self.alerts_on = want
+        if want:
+            self.last_good = time.monotonic()  # Allow time for the first check
+            self.stop_timer = async_track_time_interval(
+                self.hass, self.check_alerts, ALERT_EVERY
+            )
+            self.hass.async_create_background_task(
+                self.check_alerts(), "family_wall_alerts"
+            )
+        else:
+            self.stop()
+
+    @callback
+    def stop(self) -> None:
+        """Stop checking for alerts."""
+        self.alerts_on, self.alerts = False, []
+        if self.stop_timer:
+            self.stop_timer()
+            self.stop_timer = None
+
+    async def check_season(self, _now: Any = None) -> None:
+        """Update the daily temperatures, then work out what the plants are doing."""
+        if not self.setup["done"]:
+            return
+        config, today = self.hass.config, dt_util.now().date()
+        lat, lon = config.latitude, config.longitude
+        place = f"{lon:.2f},{lat:.2f}"  # About half a mile, so not the exact address
+        saved = await self.temps_store.async_load() or {}
+        temps = saved.get("temps", {}) if saved.get("place") == place else {}
+        yesterday = today - timedelta(days=1)
+        if yesterday.isoformat() not in temps:
+            # The first time this asks for 13 months, afterward only for the last few days
+            start = today - timedelta(days=400)
+            if temps:
+                start = max(start, date.fromisoformat(max(temps)) - timedelta(days=3))
+            query = {
+                "loc": place,
+                "sdate": start.isoformat(),
+                "edate": yesterday.isoformat(),
+                "grid": "1",
+                "elems": "avgt",
+            }
+            try:
+                async with asyncio.timeout(30):
+                    reply = await async_get_clientsession(self.hass).get(
+                        TEMPS_URL, params={"params": json.dumps(query)}
+                    )
+                    reply.raise_for_status()
+                    feed = await reply.json(content_type=None)
+                for day, value in feed.get("data", []):
+                    if isinstance(value, int | float) and -90 < value < 140:
+                        temps[date.fromisoformat(day).isoformat()] = round(
+                            (value - 32) / 1.8, 1
+                        )
+                oldest = (today - timedelta(days=400)).isoformat()
+                temps = {d: v for d, v in temps.items() if d >= oldest}
+                await self.temps_store.async_save({"place": place, "temps": temps})
+            except (TimeoutError, aiohttp.ClientError, ValueError, TypeError, AttributeError) as err:
+                # Fine without it: missing days use normal temperatures for this latitude
+                _LOGGER.debug("Daily temperatures not available: %s", err)
+        self.season = plants(
+            {date.fromisoformat(d): v for d, v in temps.items()}, lat, today
+        )
+        self.tell()
+
+    async def check_alerts(self, _now: Any = None) -> None:
+        """Ask the National Weather Service what is active at this home."""
+        config = self.hass.config
+        try:
+            async with asyncio.timeout(20):
+                reply = await async_get_clientsession(self.hass).get(
+                    NWS_URL,
+                    params={"point": f"{config.latitude:.4f},{config.longitude:.4f}"},
+                    headers={
+                        "User-Agent": f"family_wall/{VERSION} (Home Assistant)",
+                        "Accept": "application/geo+json",
+                    },
+                )
+                reply.raise_for_status()
+                feed = await reply.json(content_type=None)
+            self.alerts = parse_alerts(feed, dt_util.utcnow())
+            self.last_good = time.monotonic()
+        except (TimeoutError, aiohttp.ClientError, ValueError, AttributeError) as err:
+            # Keep the last alerts, but drop any that have since ended.
+            _LOGGER.debug("Weather alert check failed: %s", err)
+            now = dt_util.utcnow()
+            self.alerts = [
+                a
+                for a in self.alerts
+                if not a["until"] or dt_util.parse_datetime(a["until"]) > now
+            ]
+        self.tell()
+
+
+def _hash(pin: str, salt: str) -> str:
+    return hashlib.pbkdf2_hmac("sha256", pin.encode(), salt.encode(), 100_000).hex()
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Start the wall."""
+    wall = Wall(hass)
+    await wall.load()
+
+    base = f"/{DOMAIN}/{VERSION}"  # New address each version, so screens load new code
+    if DOMAIN not in hass.data:  # These can only be added once per restart
+        for command in (ws_subscribe, ws_save, ws_setup, ws_place, ws_pin, ws_reset):
+            websocket_api.async_register_command(hass, command)
+        files = Path(__file__).parent / "frontend"
+        await hass.http.async_register_static_paths(
+            [
+                StaticPathConfig(base, str(files), False),
+                # Where the QR code leads. The address stays the same in every version.
+                StaticPathConfig(f"/{DOMAIN}/open", str(files / "open.html"), False),
+            ]
+        )
+    hass.data[DOMAIN] = wall
+
+    await panel_custom.async_register_panel(
+        hass,
+        frontend_url_path=PANEL,
+        webcomponent_name="family-wall-panel",
+        sidebar_title="Family wall",
+        sidebar_icon="mdi:calendar-heart",
+        module_url=f"{base}/panel.js",
+        require_admin=False,
+    )
+    wall.start_alerts()
+    wall.watch_kiosk()
+    entry.async_on_unload(
+        async_track_time_interval(hass, wall.check_season, SEASON_EVERY)
+    )
+    entry.async_create_background_task(hass, wall.check_season(), "family_wall_season")
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Stop the wall and take it out of the menu."""
+    wall: Wall = hass.data[DOMAIN]
+    wall.stop()
+    if wall.waking:
+        wall.waking.cancel()
+    frontend.async_remove_panel(hass, PANEL)
+    return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Forget the setup and choices when the owner deletes Family Wall."""
+    await Store(hass, 1, DOMAIN).async_remove()
+    await Store(hass, 1, f"{DOMAIN}_temps").async_remove()
+
+
+@websocket_api.websocket_command({vol.Required("type"): "family_wall/subscribe"})
+@callback
+def ws_subscribe(hass, connection, msg) -> None:
+    """Send the current state now, then again whenever it changes."""
+    wall: Wall = hass.data[DOMAIN]
+
+    @callback
+    def send(data: dict[str, Any]) -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], data))
+
+    wall.listeners.add(send)
+    is_wall = connection.user.id == wall.setup["wall_user"]
+    if is_wall:
+        wall.screens.add(send)
+
+    @callback
+    def gone() -> None:
+        wall.listeners.discard(send)
+        wall.screens.discard(send)
+        if is_wall and not wall.screens and not hass.is_stopping:
+            wall.watch_kiosk()
+
+    connection.subscriptions[msg["id"]] = gone
+    connection.send_result(msg["id"])
+    send(wall.snapshot())
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "family_wall/save", vol.Required("settings"): dict}
+)
+@websocket_api.async_response
+async def ws_save(hass, connection, msg) -> None:
+    """Save the homeowner's choices and update every open screen."""
+    if len(json.dumps(msg["settings"])) > MAX_SETTINGS:
+        connection.send_error(msg["id"], "too_large", "Settings are too large")
+        return
+    wall: Wall = hass.data[DOMAIN]
+    wall.settings = msg["settings"]
+    await wall.save()
+    wall.tell()
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "family_wall/setup", vol.Required("setup"): dict}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_setup(hass, connection, msg) -> None:
+    """Save which calendars, cameras, lights and login to use. Owner only."""
+    try:
+        setup = SETUP_SCHEMA(msg["setup"])
+    except vol.Invalid as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
+    wall: Wall = hass.data[DOMAIN]
+    wall.setup = setup
+    await wall.save()
+    wall.start_alerts()
+    if wall.season is None:
+        hass.async_create_background_task(wall.check_season(), "family_wall_season")
+    wall.tell()
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "family_wall/place"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_place(hass, connection, msg) -> None:
+    """Name the town nearest to this home, so a wrong location is easy to spot.
+
+    Storm alerts and the forecast use Home Assistant's own location. The answer is
+    a town, or covered: False when the National Weather Service has no such place.
+    """
+    lat, lon = hass.config.latitude, hass.config.longitude
+    town, covered = None, None  # None means the service could not be asked
+    try:
+        async with asyncio.timeout(15):
+            reply = await async_get_clientsession(hass).get(
+                f"{POINT_URL}/{lat:.2f},{lon:.2f}",
+                headers={"User-Agent": f"family_wall/{VERSION} (Home Assistant)"},
+            )
+            if reply.status == 404:
+                covered = False
+            else:
+                reply.raise_for_status()
+                near = (await reply.json(content_type=None))["properties"][
+                    "relativeLocation"
+                ]["properties"]
+                town, covered = f"{near['city']}, {near['state']}", True
+    except (TimeoutError, aiohttp.ClientError, ValueError, TypeError, KeyError) as err:
+        _LOGGER.debug("Could not look up the nearest town: %s", err)
+    connection.send_result(msg["id"], {"town": town, "covered": covered})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "family_wall/factory_reset"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_reset(hass, connection, msg) -> None:
+    """Forget the setup, choices and PIN. Owner only.
+
+    The wall's own login is kept, so the screen shows a waiting page and starts
+    again by itself after the next setup.
+    """
+    wall: Wall = hass.data[DOMAIN]
+    async with wall.pin_lock:
+        wall.setup = SETUP_SCHEMA({"wall_user": wall.setup["wall_user"]})
+        wall.settings, wall.pin = {}, None
+        wall.misses, wall.wait_until, wall.unlocked = 0, 0.0, {}
+        await wall.save()
+    wall.start_alerts()  # Setup is no longer done, so this stops the checks
+    wall.tell()
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "family_wall/pin",
+        vol.Required("action"): vol.In(["check", "set", "clear"]),
+        vol.Optional("pin"): cv.matches_regex(r"^\d{4}$"),
+    }
+)
+@websocket_api.async_response
+async def ws_pin(hass, connection, msg) -> None:
+    """Check, set or clear the settings PIN.
+
+    The PIN keeps children and guests out of the settings page. It is not strong
+    security: anyone with an admin login can still change everything.
+    """
+    wall: Wall = hass.data[DOMAIN]
+    # One at a time, so many guesses sent together cannot slip past the counter
+    async with wall.pin_lock:
+        await _pin(hass, connection, msg, wall)
+
+
+async def _pin(hass, connection, msg, wall: Wall) -> None:
+    """Do the work of ws_pin."""
+    action, pin = msg["action"], msg.get("pin", "")
+    if action == "check":
+        if time.monotonic() < wall.wait_until:
+            connection.send_result(msg["id"], {"ok": False, "wait": True})
+            return
+        ok = wall.pin is None
+        if wall.pin and pin:
+            tried = await hass.async_add_executor_job(_hash, pin, wall.pin["salt"])
+            ok = secrets.compare_digest(tried, wall.pin["hash"])
+        wall.misses = 0 if ok else wall.misses + 1
+        if wall.misses >= 5:  # Pause for 30 seconds after five wrong tries
+            wall.misses, wall.wait_until = 0, time.monotonic() + 30
+        if ok:
+            wall.unlocked[connection.refresh_token_id] = time.monotonic() + UNLOCK_FOR
+        connection.send_result(msg["id"], {"ok": ok})
+        return
+    # The wall login must have entered the current PIN before it can change it
+    on_wall = connection.user.id == wall.setup["wall_user"]
+    unlocked = time.monotonic() < wall.unlocked.get(connection.refresh_token_id, 0)
+    if wall.pin and on_wall and not unlocked:
+        connection.send_error(msg["id"], "unauthorized", "Enter the PIN first")
+        return
+    if action == "set":
+        if not pin:
+            connection.send_error(msg["id"], "invalid_format", "A PIN is needed")
+            return
+        salt = secrets.token_hex(16)
+        wall.pin = {
+            "salt": salt,
+            "hash": await hass.async_add_executor_job(_hash, pin, salt),
+        }
+    else:
+        wall.pin = None
+    # A new PIN has to be entered again, except on the screen that just chose it
+    wall.unlocked = {connection.refresh_token_id: time.monotonic() + UNLOCK_FOR}
+    await wall.save()
+    wall.tell()
+    connection.send_result(msg["id"], {"ok": True})

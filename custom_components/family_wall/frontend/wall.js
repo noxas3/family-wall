@@ -1,0 +1,421 @@
+/* ================= THE FAMILY WALL SCREEN =================
+   Draws the wall and the phone settings page. It knows nothing about Home Assistant:
+   it is handed plain data and calls simple functions, so the mockup and the real
+   panel run exactly the same code.
+
+   createWall(host, api, mode) returns { update(data, settings, locked), destroy() }
+     mode      'wall' (the 24" screen) or 'phone' (settings only)
+     api       save(settings), toggle(id), allOff(ids), snapshot(id), checkPin(pin),
+               setPin(pin or null), pinHint (optional text),
+               watch(id or null) when a camera is opened or closed,
+               phoneLink() gives the address for the QR code,
+               update {check(), install(), restart()} for the owner,
+               openSetup() for the owner, or setupHint (text) for everyone else
+     data      see EMPTY below for the shape */
+import { qrSvg } from './qr.js';
+import { CSS } from './styles.js';
+import { COND, createScene } from './scene.js';
+
+export const EMPTY = {
+  calOk: true,
+  cond: 'partly', phase: 'day',          // which scene to draw, and day / sunset / night
+  wx: null,                              // {t, text, hi, lo, days:[{ic, hi, lo, label}]}
+  alert: null,                           // {id, title, sub, scene}
+  alertsOk: true, online: true,
+  people: [],                            // one per calendar: {id, name, color}
+  events: [],                            // {p: person id, start: Date, end: Date, all: true/false, title}
+  rooms: [],                             // {name, items:[{id, name, icon:'bulb'|'plug', on, ok}]}
+  cams: [],                              // {id, name, src or art, when: Date|null, still: true/false}
+  update: null,                          // see readUpdate in update.js. Owner only.
+};
+
+/* ---------- Homeowner choices and their starting values ---------- */
+export const DEFAULTS = { look:'coast', custom:null, scene:'shore', fx:'full', view:'week', side:'left', text:'normal', clock:'h12', title:'Family calendar',
+  panels:{ weather:true, home:true }, camView:'tiles', hidden:[], favs:[], seasons:true, holidays:true, holOff:['hanukkah','lunar','eid'], takeover:true, sleep:true, from:22, to:6, people:{} };
+export const OPT = { camView:{tiles:'Pictures',button:'Button only',off:'Off'}, fx:{full:'Dramatic',calm:'Calm'}, scene:{shore:'Shore',hills:'Hills',peaks:'Mountains',forest:'Forest',prairie:'Prairie',desert:'Desert',bayou:'Bayou',jungle:'Jungle',polar:'Polar'}, view:{week:'Week',today:'Today and tomorrow'}, side:{left:'Left',right:'Right'}, text:{normal:'Normal',large:'Large'}, clock:{h12:'12 hour',h24:'24 hour'} };
+const PANELS = { weather:'Weather', home:'Smart home' };
+const LOOKS={coast:['Coast','#0b5f73','#ff7a59'],meadow:['Meadow','#2f7d4a','#ffd24a'],dusk:['Dusk','#38204e','#ffb35c'],night:['Night','#101815','#9be0b0'],custom:['Custom']};
+
+/* ---------- Custom colors ----------
+   The homeowner picks a background, a highlight and light or dark panels. Every other
+   color is worked out from those, and nudged until the text on it is easy to read. */
+const HEX = /^#[0-9a-f]{6}$/i, SWATCH = { bg: ['#0b5f73','#1d4e89','#2b3a67','#5a2a6e','#8a2b52','#8c2f2b','#7a4a1e','#4f5d23','#2f6b45','#3d4a50'], ac: ['#ff7a59','#ffb03b','#ffd24a','#b5d85a','#5fcf9a','#4cc9d6','#6ea8ff','#b590ff','#ff8fc0','#e8e2d6'] };
+const nums = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), hex = a => '#' + a.map(v => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, '0')).join('');
+const blend = (a, b, k) => { const p = nums(a), q = nums(b); return hex(p.map((v, i) => v + (q[i] - v) * k)); };
+const glow = h => { const [r, g, b] = nums(h).map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
+const contrast = (a, b) => { const x = glow(a), y = glow(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+const until = (c, toward, against, need) => { let k = 0, r = c; while (contrast(r, against) < need && k < 1) r = blend(c, toward, k += .04); return r; };   // shift a color until it can be read
+const toHsl = h => { const [r, g, b] = nums(h).map(v => v / 255), M = Math.max(r, g, b), m = Math.min(r, g, b), l = (M + m) / 2, d = M - m; if (!d) return [0, 0, l]; const s = d / (1 - Math.abs(2 * l - 1)), H = M === r ? ((g - b) / d + 6) % 6 : M === g ? (b - r) / d + 2 : (r - g) / d + 4; return [H * 60, s, l]; };
+const fromHsl = (H, s, l) => hex([0, 8, 4].map(n => { const k = (n + H / 30) % 12, a = s * Math.min(l, 1 - l); return 255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))); }));
+export const customLook = c => {
+  const gr = until(c.bg, '#000000', '#ffffff', 5), dark = c.card === 'dark', cd = dark ? until(blend(gr, '#0d1114', .45), '#000000', '#f3f7f8', 9) : blend('#ffffff', gr, .015), ik = dark ? '#f3f7f8' : until(blend(gr, '#0a1216', .6), '#000000', cd, 9);
+  const deep = blend(c.ac, '#000000', .82);
+  return { gr, og: '#ffffff', cd, ik, mu: until(blend(ik, cd, .3), ik, cd, 5), ln: blend(cd, ik, .16), ac: c.ac, ai: contrast(deep, c.ac) >= 4.5 ? deep : contrast('#ffffff', c.ac) >= 4.5 ? '#ffffff' : '#000000', h1: blend(gr, '#ffffff', .55), h2: blend(gr, '#ffffff', .24), h3: gr };
+};
+const IC={
+ cam:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="13" height="12" rx="3"/><path d="M15 11l7-4v10l-7-4z"/></svg>',
+ bulb:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M8.5 14.5A6 6 0 1 1 15.500 14.500c-.6.6-.9 1.200-1 2h-5c-.1-.8-.4-1.400-1-2z"/></svg>',
+ plug:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></svg>',
+ sun:'<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="9" fill="#ffd45c"/><path d="M20 3v5M20 32v5M3 20h5M32 20h5M8 8l3.500 3.500M28.500 28.500L32 32M32 8l-3.500 3.500M11.500 28.500L8 32" stroke="#ffd45c" stroke-width="3" stroke-linecap="round"/></svg>',
+ cloud:'<svg viewBox="0 0 40 40"><circle cx="26" cy="14" r="7" fill="#ffd45c"/><path d="M11 32a7 7 0 0 1 0-14 9 9 0 0 1 17-1 7.500 7.500 0 0 1 1 15z" fill="#fff"/></svg>',
+ gray:'<svg viewBox="0 0 40 40"><path d="M11 32a7 7 0 0 1 0-14 9 9 0 0 1 17-1 7.500 7.500 0 0 1 1 15z" fill="#fff"/></svg>',
+ fog:'<svg viewBox="0 0 40 40"><path d="M6 12h22M12 20h22M6 28h26" stroke="#fff" stroke-width="4" stroke-linecap="round"/></svg>',
+ wind:'<svg viewBox="0 0 40 40" fill="none" stroke="#fff" stroke-width="3.500" stroke-linecap="round"><path d="M4 15h20a5 5 0 1 0-5-5M4 22h27a5 5 0 1 1-5 5M4 29h13"/></svg>',
+ storm:'<svg viewBox="0 0 40 40"><path d="M11 25a7 7 0 0 1 0-14 9 9 0 0 1 17-1 7.500 7.500 0 0 1 1 15z" fill="#fff"/><path d="M22 20l-8 11h6l-3 8 10-12h-6l4-7z" fill="#ffd45c"/></svg>',
+ snow:'<svg viewBox="0 0 40 40" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M20 5v30M7 12.500l26 15M33 12.500l-26 15M15 7l5 5 5-5M15 33l5-5 5 5"/></svg>',
+ tornado:'<svg viewBox="0 0 40 40" stroke="#fff" stroke-width="4" stroke-linecap="round"><path d="M6 8h28M10 15h20M14 22h13M17 29h7M20 36h1"/></svg>',
+ hurricane:'<svg viewBox="0 0 40 40"><path d="M31 3C17 3 8 10 8 20c0 6 4 11 10 12-3 3-6 4-9 5 14 0 23-7 23-17 0-6-4-11-10-12 3-3 6-4 9-5z" fill="#fff"/><circle cx="20" cy="20" r="5" fill="#c4161c"/></svg>',
+ rain:'<svg viewBox="0 0 40 40"><path d="M11 26a7 7 0 0 1 0-14 9 9 0 0 1 17-1 7.500 7.500 0 0 1 1 15z" fill="#fff"/><path d="M13 30l-2 6M21 30l-2 6M29 30l-2 6" stroke="#9fdcf2" stroke-width="3" stroke-linecap="round"/></svg>'};
+const HTML = `
+<div id="view"><div id="size"><div id="wall" lang="en" data-look="coast">
+  <section id="scene" aria-label="Clock and weather"><canvas id="sky" width="410" height="900" aria-hidden="true"></canvas><div id="clock"></div><div id="alert" role="alert" hidden></div><div id="wx"></div><button id="grow" aria-label="Show weather full screen"></button></section>
+  <section id="main">
+    <div id="cal"><header><h2 id="fam"></h2><div id="legend"></div><button id="gear" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6.500"/><circle cx="12" cy="12" r="2.200"/><path d="M12 2v3.500M12 18.500V22M2 12h3.500M18.500 12H22M4.930 4.930L7.400 7.400M16.600 16.600l2.470 2.470M4.930 19.070L7.400 16.600M16.600 7.400l2.470-2.470"/></svg></button></header><div id="days"></div></div>
+    <div id="home"></div><div id="cams"></div>
+    <div id="set" role="dialog" aria-label="Settings" hidden></div>
+  </section>
+  <div id="live" hidden></div><div id="flash"></div><div id="net" role="status"></div>
+  <button id="sleep" hidden aria-label="Wake the screen"></button>
+</div></div></div>
+<div id="phone"><h1>Family wall settings</h1><p class="note">Changes show on the wall right away.</p><div id="ph"></div></div>`;
+
+/* ---------- Small helpers ---------- */
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');   // makes names and event titles safe to show
+const same = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+
+/* ---------- Holiday colors ----------
+   on(date) says whether that date is the holiday. bg, ac and card work like custom colors.
+   To add a holiday, copy a line. Moving holidays are worked out, except Lunar New Year, which is listed until 2040. */
+const md = (m, ...days) => d => d.getMonth() === m - 1 && days.includes(d.getDate());
+const easter = d => { const y = d.getFullYear(), a = y % 19, b = y / 100 | 0, c = y % 100, e = (19 * a + b - (b >> 2) - ((b - ((b + 8) / 25 | 0) + 1) / 3 | 0) + 15) % 30, f = (32 + 2 * (b % 4) + 2 * (c >> 2) - e - c % 4) % 7, g = e + f - 7 * ((a + 11 * e + 22 * f) / 451 | 0) + 114; return d.getMonth() + 1 === (g / 31 | 0) && d.getDate() === g % 31 + 1; };
+/* Reads a date in another calendar, which browsers have built in */
+const calendars = {}, inCalendar = (name, month, day) => d => { try { const f = calendars[name] ||= new Intl.DateTimeFormat('en-u-ca-' + name, { month: name === 'hebrew' ? 'long' : 'numeric', day: 'numeric' }), p = Object.fromEntries(f.formatToParts(d).map(x => [x.type, x.value])); return f.resolvedOptions().calendar === name && p.month === month && p.day === day; } catch (e) { return false; } };
+/* Lunar New Year, 2026 to 2040, as month and day. Browsers can be a day off, so these are listed. */
+const LUNAR = [217, 206, 126, 213, 203, 123, 211, 131, 219, 208, 128, 215, 204, 124, 212];
+const kislev25 = inCalendar('hebrew', 'Kislev', '25');
+export const HOLIDAYS = {
+  newyear: { n: 'New Year', on: d => md(12, 31)(d) || md(1, 1)(d), bg: '#1c2340', ac: '#ffd24a', card: 'dark' },
+  lunar: { n: 'Lunar New Year', on: d => LUNAR[d.getFullYear() - 2026] === (d.getMonth() + 1) * 100 + d.getDate(), bg: '#9b1c1f', ac: '#ffd24a', card: 'light' },
+  valentine: { n: 'Valentine’s Day', on: md(2, 14), bg: '#8a2b52', ac: '#ff8fb3', card: 'light' },
+  patrick: { n: 'St. Patrick’s Day', on: md(3, 17), bg: '#1f6b3a', ac: '#ffc94d', card: 'light' },
+  eid: { n: 'Eid al-Fitr', on: inCalendar('islamic-umalqura', '10', '1'), bg: '#14614f', ac: '#e9c46a', card: 'light' },
+  easter: { n: 'Easter', on: easter, bg: '#6a4c93', ac: '#ffd166', card: 'light' },
+  memorial: { n: 'Memorial Day', on: d => d.getMonth() === 4 && d.getDay() === 1 && d.getDate() > 24, bg: '#1d3a6e', ac: '#e5484d', card: 'light' },
+  juneteenth: { n: 'Juneteenth', on: md(6, 19), bg: '#8c1f28', ac: '#ffc94d', card: 'light' },
+  july4: { n: 'Independence Day', on: md(7, 4), bg: '#1d3a6e', ac: '#e5484d', card: 'light' },
+  halloween: { n: 'Halloween', on: md(10, 31), bg: '#3a1d4d', ac: '#ff8a1f', card: 'dark' },
+  veterans: { n: 'Veterans Day', on: md(11, 11), bg: '#1d3a6e', ac: '#e5484d', card: 'light' },
+  thanksgiving: { n: 'Thanksgiving', on: d => d.getMonth() === 10 && d.getDay() === 4 && d.getDate() > 21 && d.getDate() < 29, bg: '#7a4a1e', ac: '#ffb03b', card: 'light' },
+  christmas: { n: 'Christmas', on: md(12, 24, 25), bg: '#1d5a38', ac: '#e5484d', card: 'light' },
+  hanukkah: { n: 'Hanukkah', on: d => [0, 1, 2, 3, 4, 5, 6, 7].some(k => kislev25(new Date(d.getFullYear(), d.getMonth(), d.getDate() - k, 12))), bg: '#1d4e89', ac: '#cfd8e6', card: 'light' },
+};
+/* The holiday on this date, or null */
+export const holidayFor = (date, s) => s.holidays && Object.keys(HOLIDAYS).find(h => !s.holOff.includes(h) && HOLIDAYS[h].on(date)) || null;
+
+/* Keeps only saved choices that make sense, so one damaged value can never stop the wall from drawing */
+const tidy = raw => {
+  const s = structuredClone(DEFAULTS), r = raw && typeof raw === 'object' ? raw : {}, plain = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  for (const [k, d] of Object.entries(DEFAULTS)) {
+    const v = r[k];
+    if (k === 'custom') { if (plain(v) && HEX.test(v.bg) && HEX.test(v.ac)) s.custom = { bg: v.bg, ac: v.ac, card: v.card === 'dark' ? 'dark' : 'light' }; }
+    else if (OPT[k] || k === 'look') { if (typeof v === 'string' && Object.hasOwn(OPT[k] || LOOKS, v)) s[k] = v; }
+    else if (Array.isArray(d)) { if (Array.isArray(v)) s[k] = v.filter(x => typeof x === 'string'); }
+    else if (k === 'panels') { if (plain(v)) for (const p in d) if (typeof v[p] === 'boolean') s.panels[p] = v[p]; }
+    else if (k === 'people') { if (plain(v)) for (const [id, x] of Object.entries(v)) if (plain(x)) s.people[id] = { ...(typeof x.n === 'string' && { n: x.n }), ...(/^#[0-9a-f]{6}$/i.test(x.c) && { c: x.c }) }; }
+    else if (typeof d === 'number') { if (Number.isInteger(v) && v >= 0 && v < 24) s[k] = v; }
+    else if (typeof v === typeof d) s[k] = v;
+  }
+  if (s.look === 'custom' && !s.custom) s.look = DEFAULTS.look;
+  if (r.camView === undefined && r.panels?.cameras === false) s.camView = 'off';   // saved before 0.3.2, when cameras were only on or off
+  return s;
+};
+/* Changes part of the page only when it really is different */
+const put = (el, html) => { if (el.shownHtml !== html) { el.innerHTML = html; el.shownHtml = html; } };
+
+export function createWall(host, api, mode = 'wall') {
+  const root = host.shadowRoot || host.attachShadow({ mode: 'open' });
+  let held = 0, owed = false;              // a finger is down, and a redraw is waiting for it to lift
+  root.innerHTML = `<style>${CSS}</style>${HTML}`;
+  const $ = i => root.getElementById(i);
+  $('view').hidden = mode !== 'wall'; $('phone').hidden = mode !== 'phone';
+
+  let S = structuredClone(DEFAULTS), D = EMPTY, locked = false, gone = false;
+  let filter = new Set();                  // people hidden by tapping their name
+  let tab = 'look', open = false, before = '', idle = 0;
+  let pad = null;                          // PIN pad: {mode:'enter'|'new', digits, msg} or null
+  let overlay = null;                      // {type:'cam', id, busy} | {type:'all'} | {type:'day', date} or null
+  let full = false, fullTimer = 0, takeover = null, seenAlert = null, wasFull = false;   // wasFull: someone had opened the weather before the alert did
+  let awakeUntil = 0, lastDay = new Date().getDate();
+
+  /* ---------- Which colors to use right now ---------- */
+  let memo = ['', null];                   // today's answer, so it is only worked out once
+  const holiday = () => {
+    if (HOLIDAYS[host.previewDay]) return S.holidays ? host.previewDay : null;
+    const now = new Date(), key = [now.toDateString(), S.holidays, S.holOff].join();
+    if (memo[0] !== key) memo = [key, holidayFor(now, S)];
+    return memo[1];
+  };
+
+  /* How many Hanukkah candles to light: one more each night, starting at 5 PM */
+  const candles = () => { const d = new Date(); let k = 0; while (k < 8 && !kislev25(new Date(d.getFullYear(), d.getMonth(), d.getDate() - k, 12))) k++; return k > 7 ? 8 : Math.min(8, k + (d.getHours() > 16 ? 2 : 1)); };
+
+  /* ---------- Clock and dates ---------- */
+  const clockText = d => { const h = d.getHours(), m = String(d.getMinutes()).padStart(2, '0'); return S.clock === 'h24' ? [`${h}:${m}`, ''] : [`${h % 12 || 12}:${m}`, h < 12 ? 'AM' : 'PM']; };
+  const at = d => clockText(d).join(' ').trim();
+  const ago = d => { if (!d) return ''; const now = new Date(); if (now - d < 90000) return 'Just now'; if (same(d, now)) return at(d); if (same(d, addDays(now, -1))) return `Yesterday ${at(d)}`; return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
+  const night = () => { if (!S.sleep || Date.now() < awakeUntil || open || overlay || D.alert?.scene) return false; const h = new Date().getHours(); return S.from > S.to ? h >= S.from || h < S.to : h >= S.from && h < S.to; };
+  const tick = () => {
+    if (mode !== 'wall') return;
+    const now = new Date(), [a, b] = clockText(now);
+    $('clock').innerHTML = `<b class="${a.length > 4 ? 'long' : ''}">${a}${b ? `<small>${b}</small>` : ''}</b><span>${now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</span>`;
+    $('sleep').innerHTML = `${a}<small>Tap to wake</small>`;
+    $('sleep').hidden = !(night() || host.previewNight);
+    if (now.getDate() !== lastDay) { lastDay = now.getDate(); draw(); }          // move "Today" at midnight
+  };
+
+  /* ---------- The animated weather ---------- */
+  const scene = mode === 'wall' ? createScene({ canvas: $('sky'), wall: $('wall'), clock: $('clock'), flash: $('flash') },
+    () => ({ cond: takeover || D.cond, phase: D.phase, fx: S.fx, scene: holiday() || S.scene, candles: candles(), mph: D.mph, season: S.seasons && !holiday() ? D.season : null, paused: !$('sleep').hidden || (!full && !!overlay) })) : null;
+  const grow = on => { clearTimeout(fullTimer); if (!scene || (full === on && !takeover)) return; if (!on) takeover = null; full = on; $('wall').classList.toggle('full', on); $('grow').setAttribute('aria-label', on ? 'Back to calendar' : 'Show weather full screen'); scene.refresh(); scene.size(on ? 1600 : 410); };
+  const alarm = () => {                    // a new severe alert takes over the screen for nine seconds
+    const a = D.alert;
+    if (takeover && a?.scene !== takeover) takeover = a?.scene || null;             // the storm ended or changed: show the real weather at once
+    if (!a) { seenAlert = null; return; }
+    if (a.id === seenAlert) return; seenAlert = a.id;
+    if (!a.scene) return;
+    awakeUntil = Date.now() + 600000;      // wake a sleeping screen for ten minutes
+    if (!S.takeover) return;
+    if (open) closeSet(); overlay = null; drawOverlay(); if (!takeover) wasFull = full; takeover = a.scene; full = false; grow(true);
+    fullTimer = setTimeout(() => { if (wasFull) { takeover = null; scene.refresh(); } else grow(false); }, 9000);   // then back to how the screen was
+  };
+
+  /* ---------- Data after the homeowner's choices are applied ---------- */
+  const people = () => D.people.map(p => ({ ...p, name: S.people[p.id]?.n || p.name, color: S.people[p.id]?.c || p.color }));
+  const shown = id => !S.hidden.includes(id);
+  const cams = () => D.cams.filter(c => shown(c.id));
+  const favs = () => { const c = cams(), f = S.favs.map(id => c.find(x => x.id === id)).filter(Boolean); return f.length ? f.slice(0, 3) : c.slice(0, 3); };
+  const dayEvents = d => { const a = addDays(d, 0), b = addDays(d, 1); return D.events.filter(e => !filter.has(e.p) && e.start < b && (e.end > a || (+e.end === +e.start && e.start >= a))).sort((x, y) => y.all - x.all || x.start - y.start); };
+
+  /* ---------- Draw the wall ---------- */
+  const evHtml = (e, d, ps) => `<div class="ev${!e.all && e.end < new Date() ? ' past' : ''}" style="--c:${esc(ps.find(p => p.id === e.p)?.color || '#446')}"><small>${e.all ? 'All day' : e.start < addDays(d, 0) ? 'Continues' : at(e.start)}</small>${esc(e.title)}</div>`;
+  const camHtml = (c, big) => `<button class="cam" data-cam="${esc(c.id)}" aria-label="Open ${esc(c.name)} camera">${c.src ? `<img src="${esc(c.src)}" alt="">` : c.art || '<div class="none">No picture yet</div>'}<span>${esc(c.name)}${c.when ? `<small>${ago(c.when)}</small>` : ''}</span></button>`;
+  const drawWall = () => {
+    const w = $('wall'), pn = S.panels, now = new Date();
+    w.dataset.look = S.look; const party = HOLIDAYS[holiday()], own = party ? customLook(party) : S.look === 'custom' && customLook(S.custom);
+    for (const k of ['gr', 'og', 'cd', 'ik', 'mu', 'ln', 'ac', 'ai', 'h1', 'h2', 'h3']) own ? w.style.setProperty('--' + k, own[k]) : w.style.removeProperty('--' + k);
+    w.classList.toggle('big', S.text === 'large'); w.classList.toggle('flip', S.side === 'right');
+    scene.refresh(); tick();
+    // Weather numbers and alerts. Alerts always show, even when the weather panel is off.
+    $('wx').hidden = !pn.weather;
+    put($('wx'), D.wx ? `<div class="now"><b>${esc(D.wx.t)}°</b><span>${esc(D.wx.text)}${D.wx.hi != null ? `<br>High ${esc(D.wx.hi)}°${D.wx.lo != null ? `, low ${esc(D.wx.lo)}°` : ''}` : ''}</span></div><div class="days">${D.wx.days.slice(0, 5).map(x => `<div>${esc(x.label)}${IC[x.ic] || IC.cloud}${esc(x.hi ?? '–')}° <i>${x.lo != null ? esc(x.lo) + '°' : ''}</i></div>`).join('')}</div>` : '<div class="now"><span>Weather is not available right now</span></div>');
+    $('alert').hidden = !D.alert;
+    if (D.alert) put($('alert'), `${esc(D.alert.title)}<span>${esc(D.alert.sub)}</span>`);
+    $('net').textContent = !D.online ? 'Reconnecting…' : !D.calOk ? 'A calendar is not answering. Trying again soon.' : !D.alertsOk ? 'Storm alerts are offline. Use your phone or weather radio.' : '';
+    // Calendar
+    const ps = people(), n = S.view === 'week' ? 7 : 2, big = S.text === 'large', box = $('days');
+    $('fam').textContent = S.title || 'Calendar';
+    put($('legend'), ps.map(p => `<button class="who${filter.has(p.id) ? ' off' : ''}" data-who="${esc(p.id)}" aria-pressed="${!filter.has(p.id)}" style="--c:${esc(p.color)}"><span>${esc(p.name)}</span></button>`).join(''));
+    box.className = n === 7 ? '' : 'agenda';
+    box.style.gridTemplateColumns = n === 7 ? 'minmax(0,1.35fr) repeat(6,minmax(0,1fr))' : 'repeat(2,minmax(0,1fr))';
+    put(box, Array.from({ length: n }, (_, i) => { const d = addDays(now, i), all = dayEvents(d), left = all.filter(e => e.all || e.end >= now), over = all.filter(e => !left.includes(e)), ev = [...over.slice(0, Math.max(0, 14 - left.length)), ...left.slice(0, 14)].sort((a, b) => all.indexOf(a) - all.indexOf(b));      // what is still to come goes first
+      return `<button class="day${i ? '' : ' today'}" data-day="${i}"><h3>${i ? d.toLocaleDateString('en-US', { weekday: n === 7 ? 'short' : 'long' }) : 'Today'}<b>${d.getDate()}</b></h3>${ev.map(e => evHtml(e, d, ps)).join('')}<div class="more" data-extra="${all.length - ev.length}" hidden></div></button>`; }).join(''));
+    // Lights and outlets
+    const rooms = D.rooms.map(r => ({ ...r, items: r.items.filter(d => shown(d.id)) })).filter(r => r.items.length), y = $('rooms')?.scrollTop || 0;
+    const lights = pn.home && rooms.length > 0;      // with no lights to show, the calendar gets the space
+    $('home').hidden = !lights; $('main').classList.toggle('nohome', !lights);
+    put($('home'), rooms.length ? `<div id="rooms">${rooms.map(r => `<h3>${esc(r.name)}</h3>${r.items.map(d => `<button class="dev${d.on ? ' on' : ''}${d.ok ? '' : ' gone'}" data-dev="${esc(d.id)}" aria-pressed="${d.on}"${d.ok ? '' : ' disabled'}>${IC[d.icon]}<span>${esc(d.name)}</span><i>${d.ok ? d.on ? 'On' : 'Off' : 'Offline'}</i></button>`).join('')}`).join('')}</div><button id="off">All off</button>` : '<p class="empty">Lights and outlets appear here once they are chosen in setup.</p>');
+    if ($('rooms')) $('rooms').scrollTop = y;
+    // Three favorite cameras, plus a button when there are more
+    const f = favs(), more = cams().length > f.length;
+    const bar = S.camView === 'button';     // one slim button instead of pictures
+    $('cams').hidden = S.camView === 'off' || !f.length; $('cams').classList.toggle('bar', bar);
+    $('cams').style.gridTemplateColumns = bar ? '1fr' : `repeat(${f.length || 1},minmax(0,1fr))${more ? ' 150px' : ''}`;
+    put($('cams'), bar ? `<button class="allc" data-act="allcams">${IC.cam}Show cameras</button>` : f.map(c => camHtml(c)).join('') + (more ? `<button class="allc" data-act="allcams">All ${cams().length} cameras</button>` : ''));
+    const layout = [box.shownHtml, big, lights, bar, $('cams').hidden].join('|');
+    if (box.fitted !== layout) { box.fitted = layout; fitDays(box); }
+    drawOverlay(); sheet();
+  };
+  /* Show as many events as really fit in each day. Events that are over go first, then the latest ones. */
+  const fitDays = box => { for (const day of box.children) {
+    const ev = [...day.querySelectorAll('.ev')], more = day.querySelector('.more'), past = ev.filter(x => x.classList.contains('past')), extra = +more.dataset.extra; let out = extra;
+    for (const x of ev) x.hidden = false; more.hidden = !extra;
+    const over = () => day.scrollHeight > day.clientHeight + 1, say = () => { more.hidden = !out; more.textContent = out > extra + past.length || extra ? `+${out} more` : `+${out} earlier`; }; say();
+    for (const x of [...past, ...ev.filter(x => !past.includes(x)).reverse()]) { if (!over()) break; x.hidden = true; out++; say(); }
+  } };
+  document.fonts?.ready.then(() => { if (!gone && mode === 'wall') { $('days').fitted = ''; draw(); } });
+
+  /* ---------- Things that open over the wall ---------- */
+  const drawOverlay = () => {
+    if (overlay?.type !== 'cam') api.watch?.(null);
+    const el = $('live'); el.hidden = !overlay; if (!overlay) { el.innerHTML = ''; return; }
+    const close = '<button id="shut">Close</button>';
+    if (overlay.type === 'cam') { const c = D.cams.find(x => x.id === overlay.id); if (!c) { overlay = null; return drawOverlay(); } el.innerHTML = `${camHtml(c)}${overlay.busy ? `<div class="busy" role="status">${esc(overlay.busy)}</div>` : ''}${close}`; }
+    else if (overlay.type === 'all') { const c = cams(), k = c.length > 4 ? (c.length > 9 ? 4 : 3) : 2, rows = Math.ceil(c.length / k); el.innerHTML = `<div class="grid" style="--n:${k};--h:${Math.min(380, Math.floor((760 - 18 * (rows - 1)) / rows))}px">${c.map(x => camHtml(x)).join('')}</div>${close}`; }
+    else { const d = addDays(new Date(), overlay.day), ev = dayEvents(d), ps = people(); el.innerHTML = `<div class="sheet"><h2>${d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</h2>${ev.map(e => evHtml(e, d, ps)).join('') || '<p class="empty">Nothing planned</p>'}</div>${close}`; }
+  };
+  const openCam = async id => {
+    const from = overlay?.type === 'all'; api.watch?.(id); overlay = { type: 'cam', id, from }; const mine = overlay, c = D.cams.find(x => x.id === id);
+    if (c?.still) overlay.busy = 'Getting a new picture…';
+    drawOverlay(); $('shut').focus({ preventScroll: true });
+    if (!c?.still) return;
+    let msg = '';
+    try { msg = await api.snapshot(id) || ''; } catch (e) { msg = 'No new picture. Showing the last one.'; }
+    if (overlay === mine && !gone) { mine.busy = msg; drawOverlay(); if (msg) setTimeout(() => { if (overlay === mine) { mine.busy = ''; drawOverlay(); } }, 5000); }
+  };
+
+  /* ---------- Settings pages. Written once, used on the wall and on phones ---------- */
+  const seg = (k, o) => `<div class="row">${Object.entries(o).map(([v, t]) => `<button class="b" data-set="${k}" data-v="${v}" aria-pressed="${S[k] === v}">${t}</button>`).join('')}</div>`;
+  const grp = (t, h, note = '') => `<div class="grp">${t ? `<h3>${t}</h3>` : ''}${h}${note ? `<p>${note}</p>` : ''}</div>`;
+  const sw = (attr, on, t, sub = '') => `<button role="switch" aria-checked="${on}" ${attr}><span>${esc(t)}${sub ? ` <small>${esc(sub)}</small>` : ''}</span></button>`;
+  const hr = h => S.clock === 'h24' ? `${h}:00` : `${h % 12 || 12}:00 ${h < 12 ? 'AM' : 'PM'}`;
+  const hours = (k, t, a, b) => `<label class="f">${t}<select class="in" id="in-${k}" data-in="${k}">${Array.from({ length: b - a + 1 }, (_, i) => `<option value="${a + i}"${S[k] === a + i ? ' selected' : ''}>${hr(a + i)}</option>`).join('')}</select></label>`;
+  const padHtml = () => `<div class="pin"><h2>${pad.mode === 'new' ? 'Choose a 4-digit PIN' : 'Enter your PIN'}</h2><div class="dots" aria-label="${pad.digits.length} of 4 digits entered">${[0, 1, 2, 3].map(i => `<i class="${i < pad.digits.length ? 'on' : ''}"></i>`).join('')}</div><p role="status">${esc(pad.msg || api.pinHint || '')}</p><div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-k="${n}">${n}</button>`).join('')}<button class="t" data-act="padcancel">Cancel</button><button data-k="0">0</button><button class="t" data-k="x">Delete</button></div></div>`;
+  /* One color: ready-made swatches, two sliders that work well by touch, and the device's own picker */
+  const tone = (k, t) => { const c = S.custom[k], [H, , l] = toHsl(c), lo = k === 'bg' ? 8 : 35, hi = k === 'bg' ? 40 : 80; return grp(t, `<div class="sws">${SWATCH[k].map((x, i) => `<button class="swa" data-cust="${k}" data-v="${x}" aria-label="${t} color ${i + 1}" aria-pressed="${x === c}" style="--c:${x}"></button>`).join('')}<input type="color" id="in-x${k}" data-tone="${k}:x" aria-label="Exact ${t.toLowerCase()} color" value="${c}"></div>
+    <label class="f">Color<input type="range" class="hue" id="in-h${k}" data-tone="${k}:h" min="0" max="359" value="${Math.round(H)}"></label><label class="f">Brightness<input type="range" id="in-l${k}" data-tone="${k}:l" min="${lo}" max="${hi}" value="${Math.round(l * 100)}"></label>`); };
+  const custom = () => S.look !== 'custom' ? '' : `<div class="cust">${tone('bg', 'Background')}${tone('ac', 'Highlight')}${grp('Panels', `<div class="row">${[['light', 'Light'], ['dark', 'Dark']].map(([v, t]) => `<button class="b" data-cust="card" data-v="${v}" aria-pressed="${S.custom.card === v}">${t}</button>`).join('')}</div>`, 'Very bright backgrounds are darkened a little so the weather stays readable.')}</div>`;
+  let pickHols = false;                    // is the list of holidays open?
+  /* One sentence about what the plants are doing, for the seasons switch */
+  const CHANGES = ['hills', 'peaks', 'forest', 'prairie', 'bayou'], plantsNow = () => {
+    const y = D.season; if (!S.seasons) return 'The plants look like summer all year.';
+    if (!CHANGES.includes(S.scene)) return `${OPT.scene[S.scene]} looks the same all year, as it does in real life. Hills, Mountains, Forest, Prairie and Bayou change.`;
+    return 'Trees and grass follow the real temperatures in your area, not the calendar.' + (!y ? '' : ` Right now: ${y.leaf < .1 ? 'the trees are bare' : y.bloom > .4 ? 'the trees are in blossom' : y.leaf < .9 && y.young > 0 ? 'new leaves are opening' : y.turn > .75 ? 'fall color is at its peak' : y.turn > .15 ? 'the leaves are turning' : 'the trees are green'}.`);
+  };
+  const PAGES = {
+    look: ['Appearance', () => grp('Holiday themes', `<div class="list">${sw('data-bool="holidays"', S.holidays, 'Use holiday themes')}</div>${S.holidays ? `<button class="b" data-act="hols" aria-expanded="${pickHols}">${pickHols ? 'Hide the list' : 'Choose holidays'}</button>${pickHols ? `<div class="list">${Object.entries(HOLIDAYS).map(([k, x]) => sw(`data-hol="${k}"`, !S.holOff.includes(k), x.n)).join('')}</div>` : ''}` : ''}`, holiday() ? `The ${HOLIDAYS[holiday()].n} theme is showing. Your own colors and scene come back when it is over, or when you switch this off.` : 'Each holiday brings its own colors and scene for the day. The weather still shows.') + grp('Colors', `<div class="row">${Object.entries(LOOKS).map(([k, v]) => { if (k === 'custom') v = ['Custom', S.custom?.bg || '#8a2b52', S.custom?.ac || '#6ea8ff']; return `<button class="b sw" data-set="look" data-v="${k}" aria-pressed="${S.look === k}" style="--a:${v[1]};--z2:${v[2]}">${v[0]}</button>`; }).join('')}</div>`) + custom() + grp('Scene', seg('scene', OPT.scene)) + grp('Seasons', `<div class="list">${sw('data-bool="seasons"', S.seasons, 'Follow the seasons')}</div>`, plantsNow()) + grp('Text size', seg('text', OPT.text)) + grp('Clock', seg('clock', OPT.clock)) + grp('Clock and weather side', seg('side', OPT.side))],
+    cal: ['Calendar', () => grp('Title', `<input class="in" id="in-title" data-in="title" aria-label="Calendar title" maxlength="28" value="${esc(S.title)}">`) + grp('Show', seg('view', OPT.view)) + grp('People', people().map((p, i) => `<div class="per"><input type="color" id="in-c${i}" data-in="c" data-p="${esc(p.id)}" aria-label="Color for ${esc(p.name)}" value="${esc(p.color)}"><input class="in" id="in-n${i}" data-in="n" data-p="${esc(p.id)}" aria-label="Name of person ${i + 1}" maxlength="12" value="${esc(p.name)}"></div>`).join(''), 'Events are added and changed in Apple Calendar as usual.')],
+    home: ['Devices', () => { const f = favs().map(c => c.id); return grp('Panels', `<div class="list">${Object.entries(PANELS).map(([k, t]) => sw(`data-panel="${k}"`, S.panels[k], t)).join('')}</div>`) + (D.cams.length ? grp('Cameras on the main screen', seg('camView', OPT.camView), 'Button only shows a Show cameras button. Tap it to see them all.') : '') + (D.rooms.length ? grp('Lights and outlets on the wall', `<div class="list">${D.rooms.map(r => r.items.map(d => sw(`data-hide="${esc(d.id)}"`, shown(d.id), d.name, r.name)).join('')).join('')}</div>`, 'Hiding something here only removes its button. It still works.') + grp('Rooms', api.openSetup ? '<button class="b" data-act="rooms">Change rooms</button>' : '', api.openSetup ? 'Pick a room under each light, or add a new room.' : 'To move a light to another room, open Family wall on a phone signed in as the owner, then Devices, then Change rooms. The code under Add or connect opens it.') : '') + (D.cams.length ? (S.camView === 'tiles' ? grp('Favorite cameras', `<div class="row">${cams().map(c => `<button class="b" data-fav="${esc(c.id)}" aria-pressed="${f.includes(c.id)}">${esc(c.name)}</button>`).join('')}</div>`, 'Up to three show under the calendar. The rest are under All cameras.') : '') + grp('Which cameras to include', `<div class="list">${D.cams.map(c => sw(`data-hide="${esc(c.id)}"`, shown(c.id), c.name)).join('')}</div>`, 'Hidden cameras keep working in their own app.') : ''); }],
+    wx: ['Weather', () => grp('Animation', seg('fx', OPT.fx), 'Calm slows the motion and removes lightning flashes.') + grp('Severe weather', `<div class="list">${sw('data-bool="takeover"', S.takeover, 'Fill the screen when an alert starts')}</div>`, 'Red alert boxes always show. Keep phone alerts and a weather radio too, because this screen can miss a warning.')],
+    sleep: ['Sleep', () => grp('Night screen', `<div class="list">${sw('data-bool="sleep"', S.sleep, 'Dim the screen at night')}</div>`) + (S.sleep ? `<div class="per2">${hours('from', 'Dim at', 18, 23)}${hours('to', 'Brighten at', 4, 10)}</div>` : '') + grp('', '', 'Touch the screen at any time to wake it.')],
+    lock: ['Lock and reset', () => pad?.mode === 'new' ? padHtml() : grp('Settings PIN', `<div class="list">${sw('data-act="lock"', locked, 'Ask for a PIN on the wall')}</div>`, 'This keeps children and guests out of settings. Lights and the calendar still work without it.') + grp('Start over', '<button class="b" data-act="reset">Reset display settings</button>', 'Puts back the original look and layout. Calendars, lights and cameras stay connected.') + grp('Factory reset', api.openSetup ? '<button class="b" data-act="factory">Factory reset…</button>' : '', api.openSetup ? 'Erases the whole setup, for a new family or a fresh start. You choose what to erase on the next page.' : 'To erase everything, open Family wall on a phone signed in as the owner, then Lock and reset. The code under Add or connect opens it.')],
+  };
+  /* A code that opens Family Wall on a phone. Only useful on the wall itself. */
+  const code = () => { const to = mode === 'wall' && api.phoneLink?.(); return to ? grp('Open on a phone', qrSvg(to, 'Code that opens Family Wall on a phone'), 'Scan it with a phone on the home Wi-Fi, then sign in to Home Assistant.') : ''; };
+  if (api.openSetup || api.setupHint) PAGES.setup = ['Add or connect', () => code() + grp('Calendars, cameras and lights', api.openSetup ? '<button class="b go" data-act="setup">Open setup</button>' : '', api.openSetup ? 'Connect a calendar account or cameras, or choose which lights and cameras to use.' : esc(api.setupHint))];
+  /* ---------- Updates, for the owner only ----------
+     job is what was just tapped ('check', 'install' or 'restart') and note is how it went */
+  let job = '', note = '', away = false;  // away: the restart has begun
+  const updates = () => {
+    const u = D.update || {}, now = `<p>This home runs version ${esc(u.running)}.</p>`;
+    const button = (act, text, main) => `<button class="b${main ? ' go' : ''}" data-act="${act}"${job || u.busy ? ' disabled' : ''}>${text}</button>`;
+    const say = `<p role="status">${esc(job === 'restart' ? 'Restarting. This takes a minute or two, and the wall comes back by itself.' : job === 'check' ? 'Checking…' : job === 'install' || u.busy ? 'Downloading…' : note)}</p>`;
+    if (!u.linked) return grp('Updates are not set up yet', `${now}<ol><li>In Home Assistant, open Settings, then Marketplace.</li><li>Choose Add from link and enter <b>noxas3/family-wall</b>. The first time, it asks you to sign in to GitHub.</li><li>Open Family Wall there and download it. Your setup is kept.</li></ol>`, 'After that, new versions show up on this page.');
+    if (u.waiting) return grp(`Version ${esc(u.waiting)} is downloaded`, now + button('uprestart', 'Restart to finish', true) + say, 'Lights and other devices keep working, but Home Assistant is away for a minute or two.');
+    if (u.offered) return grp(`Version ${esc(u.offered)} is ready`, now + button('upinstall', 'Update', true) + say, 'Your calendars, cameras, lights and colors are kept.');
+    return grp(u.reachable ? 'Family Wall is up to date' : 'GitHub cannot be reached right now', now + (u.repo ? button('upcheck', 'Check for updates') : '') + say, 'Home Assistant also checks by itself about every two days.');
+  };
+  if (api.update) PAGES.updates = ['Updates', updates];
+  /* Run one of the update buttons and say how it went */
+  const doUpdate = async what => {
+    if (job) return; job = what; note = ''; draw();
+    try {
+      await api.update[what]();
+      if (what === 'check') note = 'Checked just now.';
+      if (what === 'restart') return;                  // the page reloads itself once Home Assistant is back
+    } catch (e) {
+      // A restart cuts the connection before it can answer, and that is not a failure
+      if (what === 'restart' && (!D.online || e === 3 || e?.code === 3)) return;
+      note = `That did not work. ${e?.message || 'Try again in a few minutes.'}`;
+    }
+    job = ''; draw();
+  };
+  const typing = el => el.contains(root.activeElement) && root.activeElement.matches('input,select');
+  const sheet = () => {
+    const el = $('set'); el.hidden = !open; if (!open || typing(el)) return;
+    const y = el.querySelector('.body')?.scrollTop || 0;
+    if (pad?.mode === 'enter') { el.innerHTML = padHtml(); return; }
+    el.innerHTML = `<nav role="tablist"><h2>Settings</h2>${Object.entries(PAGES).map(([k, p]) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}">${p[0]}</button>`).join('')}</nav><div class="body">${PAGES[tab][1]()}</div><div class="foot"><span>Changes save as you make them.</span><button class="b" data-act="undo">Undo changes</button><button class="b go" data-act="close">Done</button></div>`;
+    el.querySelector('.body').scrollTop = y;
+  };
+  const phone = () => { const el = $('ph'); if (typing(el)) return; const o = [...el.children].map(d => d.open); el.innerHTML = Object.entries(PAGES).map(([, p], i) => `<details${(o.length ? o[i] : !i) ? ' open' : ''}><summary>${p[0]}</summary>${p[1]()}</details>`).join(''); };
+  const draw = () => { if (gone) return; if (held) { owed = true; return; } mode === 'wall' ? drawWall() : phone(); };
+
+  /* Saving waits a moment, so typing a name sends one update and not one per letter */
+  let saveTimer = 0, saving = false;
+  const change = () => { draw(); saving = true; clearTimeout(saveTimer); saveTimer = setTimeout(async () => { try { await api.save(structuredClone(S)); } catch (e) { $('net').textContent = 'That change was not saved. Try again.'; } saving = false; }, 400); };
+  const openSet = () => { grow(false); open = true; before = JSON.stringify(S); pad = locked ? { mode: 'enter', digits: '' } : null; tab = 'look'; sheet(); wake(); };
+  const closeSet = () => { open = false; pickHols = false; pad = null; clearTimeout(idle); root.activeElement?.blur?.(); sheet(); };
+  const wake = () => { awakeUntil = Math.max(awakeUntil, Date.now() + 120000); clearTimeout(idle); if (open || overlay) idle = setTimeout(() => { overlay = null; drawOverlay(); if (open) closeSet(); }, 120000); };   // closes after two quiet minutes
+
+  /* ---------- Taps ----------
+     Redrawing under a finger would throw the tap away, so redraws wait until it lifts (two seconds at most) */
+  const down = e => { if (e.target.matches?.('input,select')) return;       // sliders show their effect while they move
+    clearTimeout(held); held = setTimeout(lift, 2000); };
+  const up = () => { if (held) { clearTimeout(held); held = setTimeout(lift, 60); } };       // the click arrives just after the finger lifts
+  const lift = () => { clearTimeout(held); held = 0; if (owed) { owed = false; draw(); } };
+  const press = async k => {
+    if (!pad || pad.wait) return; pad.msg = '';
+    pad.digits = k === 'x' ? pad.digits.slice(0, -1) : (pad.digits + k).slice(0, 4);
+    if (pad.digits.length === 4) {
+      const mine = pad; mine.wait = true; draw();
+      try {
+        if (mine.mode === 'new') { await api.setPin(mine.digits); pad = null; }
+        else { const r = await api.checkPin(mine.digits); if (r.ok) pad = null; else pad = { mode: 'enter', digits: '', msg: r.wait ? 'Too many tries. Wait 30 seconds.' : 'That PIN did not match. Try again.' }; }
+      } catch (e) { pad = { mode: mine.mode, digits: '', msg: 'Could not reach Home Assistant. Try again.' }; }
+    }
+    draw();
+  };
+  const onClick = e => {
+    clearTimeout(held); held = 0;          // the tap has arrived, so drawing can go on
+    setTimeout(lift);
+    const asleep = !$('sleep').hidden; wake();
+    const t = e.target.closest('button'); if (!t) return;
+    if (asleep) { host.previewNight = false; tick(); return; }                    // the first touch only wakes the screen
+    const d = t.dataset, area = t.closest('#set') ? '#set ' : t.closest('#ph') ? '#ph ' : '', back = q => root.querySelector(area + q)?.focus({ preventScroll: true });
+    if (root.activeElement?.matches('input,select')) root.activeElement.blur();       // so the page can redraw after a slider or text box was used
+    if (d.hol) { S.holOff = S.holOff.includes(d.hol) ? S.holOff.filter(x => x !== d.hol) : [...S.holOff, d.hol]; change(); back(`[data-hol="${d.hol}"]`); }
+    else if (d.cust) { S.custom = { ...S.custom, [d.cust]: d.v }; change(); back(`[data-cust="${d.cust}"][data-v="${d.v}"]`); }
+    else if (d.set) { if (d.v === 'custom' && !S.custom) S.custom = { bg: LOOKS[S.look][1], ac: LOOKS[S.look][2], card: ['dusk', 'night'].includes(S.look) ? 'dark' : 'light' };   // start from the current colors
+      S[d.set] = d.v; change(); back(`[data-set="${d.set}"][data-v="${d.v}"]`); }
+    else if (d.panel) { S.panels = { ...S.panels, [d.panel]: !S.panels[d.panel] }; change(); back(`[data-panel="${d.panel}"]`); }
+    else if (d.hide) { S.hidden = shown(d.hide) ? [...S.hidden, d.hide] : S.hidden.filter(x => x !== d.hide); change(); back(`[data-hide="${CSSesc(d.hide)}"]`); }
+    else if (d.fav) { const f = favs().map(c => c.id); S.favs = f.includes(d.fav) ? (f.length > 1 ? f.filter(x => x !== d.fav) : f) : [...f, d.fav].slice(-3); change(); back(`[data-fav="${CSSesc(d.fav)}"]`); }
+    else if (d.bool) { S[d.bool] = !S[d.bool]; change(); back(`[data-bool="${d.bool}"]`); }
+    else if (d.tab) { tab = d.tab; pad = null; root.activeElement?.blur(); $('set').querySelector('.body').scrollTop = 0; sheet(); back(`[data-tab="${tab}"]`); }
+    else if (d.k) press(d.k);
+    else if (d.act === 'padcancel') { if (pad?.mode === 'enter') closeSet(); else { pad = null; draw(); } }
+    else if (d.act === 'lock') { if (locked) tell(api.setPin(null)); else { pad = { mode: 'new', digits: '' }; draw(); } }
+    else if (d.act === 'hols') { pickHols = !pickHols; draw(); back('[data-act=hols]'); }
+    else if (d.act === 'setup' || d.act === 'factory' || d.act === 'rooms') { if (open) closeSet(); api.openSetup({ factory: 'reset', rooms: 'dev' }[d.act]); }
+    else if (d.act?.startsWith('up')) doUpdate(d.act.slice(2));       // upcheck, upinstall, uprestart
+    else if (d.act === 'close') closeSet();
+    else if (d.act === 'undo') { S = { ...structuredClone(DEFAULTS), ...JSON.parse(before) }; change(); }
+    else if (d.act === 'reset') { if (d.sure) { S = structuredClone(DEFAULTS); filter = new Set(); change(); } else { d.sure = 1; t.textContent = 'Tap again to reset'; } }
+    else if (d.act === 'allcams') { const c = cams(); if (c.length === 1) openCam(c[0].id); else { overlay = { type: 'all' }; drawOverlay(); $('shut')?.focus({ preventScroll: true }); } }
+    else if (t.id === 'gear') openSet();
+    else if (d.dev) tell(api.toggle(d.dev));
+    else if (d.who) { filter.has(d.who) ? filter.delete(d.who) : filter.add(d.who); draw(); }
+    else if (d.day) { overlay = { type: 'day', day: +d.day }; drawOverlay(); }
+    else if (d.cam) { if (overlay?.type !== 'cam') openCam(d.cam); }
+    else if (t.id === 'grow') { if (open) closeSet(); if (overlay) { overlay = null; drawOverlay(); } grow(!full); }   // the weather needs the whole screen
+    else if (t.id === 'shut') { overlay = overlay?.from ? { type: 'all' } : null; drawOverlay(); }
+    else if (t.id === 'off') tell(api.allOff(D.rooms.flatMap(r => r.items).filter(x => x.on && shown(x.id)).map(x => x.id)));
+    wake();
+  };
+  const tell = job => job?.catch?.(() => { $('net').textContent = 'That did not work. Try again in a moment.'; });
+  const CSSesc = s => s.replace(/["\\]/g, '\\$&');
+  const onInput = e => {
+    if (e.target.dataset.tone) {
+      const [k, part] = e.target.dataset.tone.split(':'), v = e.target.value, c = S.custom?.[k]; if (!c) return; wake(); let [H, s, l] = toHsl(c);
+      if (part === 'h') { H = +v; s = Math.max(s, .45); l = Math.min(.8, Math.max(.12, l)); } if (part === 'l') l = v / 100;
+      S.custom = { ...S.custom, [k]: part === 'x' ? v : fromHsl(H, s, l) }; return change();
+    }
+    const { in: k, p } = e.target.dataset, v = e.target.value; if (!k) return; wake(); if (p) S.people = { ...S.people, [p]: { ...S.people[p], [k]: v } }; else S[k] = k === 'title' ? v : +v; change(); };
+  root.addEventListener('click', onClick); root.addEventListener('input', onInput);
+  root.addEventListener('focusout', () => setTimeout(() => { if (gone) return; if (held) owed = true; else mode === 'wall' ? sheet() : phone(); }));
+  root.addEventListener('pointerdown', down); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+
+  /* ---------- Fit the 1600 x 900 design to whatever screen it is on ---------- */
+  const fit = () => { const v = $('view'), k = Math.min(v.clientWidth / 1600, v.clientHeight / 900) || .1; $('wall').style.transform = `scale(${k})`; $('wall').style.left = `${(v.clientWidth - 1600 * k) / 2}px`; $('wall').style.top = `${(v.clientHeight - 900 * k) / 2}px`; };
+  const ro = new ResizeObserver(fit); if (mode === 'wall') { ro.observe($('view')); scene.start(); }
+  const timer = setInterval(tick, 1000);
+
+  return {
+    /* Hand over fresh data. Settings from elsewhere are ignored while a change here is still being saved. */
+    update(data, settings, isLocked) { D = { ...EMPTY, ...data }; if (settings && !saving) S = tidy(settings); locked = !!isLocked; if (job === 'restart') { if (!D.online) away = true; else if (away) { job = ''; away = false; } } if (scene) alarm(); draw(); },
+    openSettings: () => openSet(),
+    destroy() { gone = true; ro.disconnect(); clearInterval(timer); clearTimeout(idle); clearTimeout(fullTimer); scene?.stop(); root.removeEventListener('click', onClick); root.removeEventListener('input', onInput); clearTimeout(held); root.removeEventListener('pointerdown', down); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); },
+  };
+}
+export { COND };

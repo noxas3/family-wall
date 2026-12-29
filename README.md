@@ -1,0 +1,38 @@
+# Family Wall
+
+A touchscreen family calendar and smart home wall for [Home Assistant](https://www.home-assistant.io/).
+
+- **Calendars** from Apple accounts, with a color for each person
+- **Weather scenes** that move with the real forecast, seasons and holidays
+- **Storm alerts** from the National Weather Service (United States)
+- **Lights, outlets and cameras**, chosen in a simple setup on a phone
+- **Updates** with one tap
+
+## Install
+
+Family Wall needs Home Assistant 2026.12 or later.
+
+1. In Home Assistant, open **Settings > Marketplace > Add from link**.
+2. Enter `noxas3/family-wall`, then download **Family Wall** and restart if asked.
+3. Go to **Settings > Devices & services > Add integration** and choose **Family Wall**.
+4. Open **Family wall** from the menu and follow the steps.
+
+[INSTALL.md](INSTALL.md) covers the wall screen, camera brands, updates and factory reset.
+
+Family Wall is not a warning system. Keep phone alerts and a weather radio.
+
+## For the maintainer: publishing a new version
+
+1. Change the version in `custom_components/family_wall/manifest.json` and in `__init__.py`.
+2. Add a section for it at the top of `CHANGELOG.md`. Owners see it as the release notes.
+3. Push to `main`. GitHub runs the checks and, if they pass, publishes the release.
+
+A version like `0.6.0b1` is published as an early version. Only homes that turned on early versions
+for Family Wall in the Marketplace are offered it.
+
+Do not attach a zip file to a release. The Marketplace downloads the code itself.
+
+## Copyright
+
+No open-source license is given. The Figtree font has its own license, in
+`custom_components/family_wall/frontend/figtree-LICENSE.txt`.

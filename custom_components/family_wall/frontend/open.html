@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<!-- The page a phone lands on after scanning the wall's QR code.
+     It holds nothing private: opening Family Wall still needs a Home Assistant login. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Open Family Wall</title>
+<style>
+:root{color-scheme:light dark}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b5f73;color:#fff;font:500 18px/1.45 system-ui,sans-serif}
+main{width:min(26rem,100% - 40px);padding:32px 0}
+h1{font-size:34px;line-height:1.1;margin:0 0 10px;letter-spacing:-.02em}
+p{margin:0 0 20px}
+a{display:block;text-align:center;text-decoration:none;font-weight:700;border-radius:99px;padding:16px 20px;margin:0 0 12px;color:#fff;border:2px solid rgba(255,255,255,.55)}
+a.go{background:#ff7a59;border-color:#ff7a59;color:#33100a}
+a:focus-visible{outline:3px solid #fff;outline-offset:3px}
+small{display:block;margin-top:20px;font-size:15px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Open Family Wall</h1>
+  <p>Sign in with a Home Assistant login when it asks. Setup needs the owner's login.</p>
+  <!-- Opens the app straight to the Family Wall page -->
+  <a class="go" href="homeassistant://navigate/family-wall">Open in the Home Assistant app</a>
+  <!-- Works without the app -->
+  <a href="/family-wall">Use this browser instead</a>
+  <!-- The script below sends each phone to its own app store -->
+  <a id="get" href="https://www.home-assistant.io/get-app/">Get the app</a>
+  <small>New to the app? Install it, connect it to this home and sign in once. Then scan the code again.</small>
+</main>
+<script>
+  // Pick the right app store for this phone
+  const phone = navigator.userAgent, get = document.getElementById('get');
+  if (/iPhone|iPad|iPod/.test(phone)) get.href = 'https://apps.apple.com/app/id1099568401';
+  else if (/Android/.test(phone)) get.href = 'https://play.google.com/store/apps/details?id=io.homeassistant.companion.android';
+</script>
+</body>
+</html>

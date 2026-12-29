@@ -1,0 +1,62 @@
+# Checks every change. When a new version number reaches main, also publishes the release,
+# which is what each home's Marketplace offers as an update.
+name: Checks and release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Read-only, except for the release job below
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - run: python3 tests/test_alerts.py
+      - run: python3 tests/test_season.py
+      - run: python3 tests/test_release.py
+      - run: node tests/test_update.mjs
+
+  hassfest:
+    name: Home Assistant's own check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: home-assistant/actions/hassfest@master
+
+  release:
+    name: Publish the release
+    needs: [tests, hassfest]                 # Nothing is published unless both pass
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write                        # Needed to create the release
+    concurrency: release                     # One at a time
+    steps:
+      - uses: actions/checkout@v7
+      - name: Publish if this version is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r .version custom_components/family_wall/manifest.json)
+          # Already published, so there is nothing to do
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "Version $version is already published."
+            exit 0
+          fi
+          python3 scripts/release_notes.py "$version" > notes.md
+          # Early versions, like 0.6.0b1, are only offered to homes that asked for them
+          early=""
+          case "$version" in *b*) early="--prerelease" ;; esac
+          gh release create "v$version" --target "$GITHUB_SHA" --title "Family Wall $version" --notes-file notes.md $early
