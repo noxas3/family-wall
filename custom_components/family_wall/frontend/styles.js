@@ -23,6 +23,9 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;touch-actio
 #scene>canvas{position:absolute;inset:0;width:100%;height:100%}
 #wall #grow{position:absolute;inset:0;width:100%}
 #wall.full #scene{position:absolute;inset:0;z-index:2}
+/* The calendar stays in its own wide column behind the weather, so events that arrive meanwhile are measured at the right size */
+#wall.full #main{grid-column:2}
+#wall.full.flip #main{grid-column:1}
 #wall.full #wx{right:auto;width:470px}#wall.full #clock b,#wall.full #clock b.long{font-size:170px;padding:0}#wall.full #alert{top:300px;right:auto;width:520px}
 #alert{position:absolute;left:28px;right:28px;top:214px;background:#c4161c;color:#fff;border-radius:16px;padding:12px 18px;font-size:calc(22px*var(--z,1));line-height:1.2;font-weight:700}
 #alert span{display:block;font-size:calc(18px*var(--z,1));font-weight:500;margin-top:2px}

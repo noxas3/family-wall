@@ -4,6 +4,8 @@
 
 - **Christmas tree:** its lights and star now stay on the tree when it bends in a thunderstorm or strong
   wind. Before, the tree leaned out from under them.
+- **Calendar after a storm alert:** events no longer stay hidden behind "+2 more" when there is room for
+  them. This could last up to five minutes after the weather had filled the screen.
 
 ## 0.12.0
 
