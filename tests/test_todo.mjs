@@ -1,11 +1,9 @@
 /* Checks what the to-do card shows. Run: node tests/test_todo.mjs */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 
 process.env.TZ = 'America/Chicago';        // a home behind London, where dates are easy to get a day wrong
 // Load the file as a module without needing any setup
-const code = readFileSync(new URL('../custom_components/family_wall/frontend/todo.js', import.meta.url));
-const { dueText, readList, onCard, onPage, left, personFor, settle, LINGER } = await import('data:text/javascript;base64,' + code.toString('base64'));
+const { dueText, readList, onCard, onPage, left, personFor, settle, LINGER } = await import('../custom_components/family_wall/frontend/todo.js');
 
 const now = new Date(2027, 0, 5, 18, 0);   // Tuesday, 6 PM
 const due = s => { const d = dueText(s, now); return d && [d.text, d.late]; };

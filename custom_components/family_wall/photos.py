@@ -1,10 +1,13 @@
-"""Brings the photos of one iCloud shared album into the home, for the slideshow.
+"""Brings the family's photos into the home, for the slideshow.
 
-How it works:
+They come from an iCloud shared album, or from Google Photos albums. This file reads iCloud
+albums and stores the photos of both. google_photos.py does the talking to Google.
+
+How an iCloud album works:
   1. The owner makes a shared album that "Anyone with the Link" can open, and enters its link
      in setup. No Apple Account or password is involved.
-  2. Once an hour, or once a day if the homeowner prefers, this file reads the list of photos behind that link, the way a web browser
-     would. New photos are downloaded, and photos taken out of the album are deleted here.
+  2. Once an hour, or once a day if the homeowner prefers, this file reads the list of photos
+     behind that link, the way a web browser would. New photos are downloaded, and photos taken out of the album are deleted here.
   3. Each photo is made small enough for the wall before it is stored, so even a small
      computer such as a Raspberry Pi 3 can show it.
 
@@ -14,7 +17,7 @@ Good to know:
   - There are two kinds of link. Albums made on iOS 27 or later start with photos.icloud.com.
     Older ones start with www.icloud.com/sharedalbum. Both are read here, in different ways.
   - Anyone who has the link can see the album, so the link is never sent to a screen or a log.
-  - Only Apple's own addresses are ever contacted. See _apple().
+  - Photos only ever come from Apple's and Google's own addresses. See _apple() and _photo_host().
 
 This file does not import Home Assistant, so tests/test_photos.py can run it by itself.
 """
@@ -23,7 +26,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import io
 import logging
@@ -59,10 +62,17 @@ class PhotoError(Exception):
     """The album could not be read. The text is written for the homeowner."""
 
 
+class Removed(PhotoError):
+    """The family took this wall out of their photo account, so its copies must go too."""
+
+
 GONE = "Apple has no public album at that link. Check that it is set to Anyone with the Link."
 ODD = "Apple answered in a way Family Wall does not understand. An update may be needed."
 TRYING = "Apple could not be reached. The wall will try again by itself."
 AWAY = "Apple could not be reached. Try again in a few minutes."
+GOOGLE_AWAY = "Google could not be reached. Try again in a few minutes."
+# What to say instead when nobody asked and the wall retries by itself
+BY_ITSELF = {AWAY: TRYING, GOOGLE_AWAY: "Google could not be reached. The wall will try again by itself."}
 
 
 @dataclass(frozen=True)
@@ -71,6 +81,7 @@ class Photo:
 
     key: str
     url: str
+    access: str = field(default="", repr=False)  # Google's short-lived pass. Empty for Apple.
 
     @property
     def id(self) -> str:
@@ -93,6 +104,16 @@ def _apple(url: str) -> str:
     if parts.scheme != "https" or not host.endswith((".icloud.com", ".icloud-content.com")):
         raise PhotoError(ODD)
     return url
+
+
+def _photo_host(photo: Photo) -> str:
+    """The photo's address, if it is on a server that belongs to where the photo came from."""
+    if not photo.access:
+        return _apple(photo.url)
+    parts = urlsplit(photo.url)
+    if parts.scheme != "https" or not (parts.hostname or "").endswith(".googleusercontent.com"):
+        raise PhotoError("Google sent an address that is not its own.")
+    return photo.url
 
 
 def _best(sizes: list[tuple[int, str, str]]) -> tuple[str, str] | None:
@@ -261,8 +282,8 @@ def shrink(data: bytes, path: Path) -> None:
     """Turn the picture upright, make it fit the wall and store it. Drops its location and other details."""
     from PIL import Image, ImageOps  # noqa: PLC0415  Slow to load, so only when needed
 
-    with Image.open(io.BytesIO(data), formats=["JPEG"]) as image:
-        image.draft("RGB", (SIDE, SIDE))  # Lets a very large photo be read in less memory
+    with Image.open(io.BytesIO(data), formats=["JPEG", "PNG", "WEBP"]) as image:
+        image.draft("RGB", (SIDE, SIDE))  # Lets a very large JPEG be read in less memory
         small = ImageOps.exif_transpose(image).convert("RGB")
         small.thumbnail((SIDE, SIDE))
         small.info.clear()
@@ -286,7 +307,9 @@ class Photos:
         self.folder = folder
         self._web, self._run, self._save, self._tell = web, run, save, tell  # run: does slow work off the main loop
         self._daily = daily  # Did the homeowner choose to look only once a day?
-        self.link: str | None = None
+        self.link: str | None = None  # The iCloud album, or
+        self.google: dict | None = None  # the Google sign-in: {"refresh": its key, "device": this wall}
+        self.reader: Any = None  # Talks to Google. None: Google Photos is not available here.
         self.title = ""
         self.ids: list[str] = []  # Photos ready to show, newest first
         self.problem = ""
@@ -294,20 +317,34 @@ class Photos:
         self.failed = 0  # How many looks in a row went wrong
         self.busy = asyncio.Lock()
 
+    @property
+    def source(self) -> str | None:
+        """Tells apart where the photos come from. None: nothing is connected."""
+        return self.link or (self.google["device"] if self.google else None)
+
     def load(self, saved: dict | None) -> None:
         """Take over what was stored before the restart."""
         saved = saved or {}
         self.link, self.title = saved.get("link"), saved.get("title") or ""
+        google = saved.get("google") or {}
+        self.google = google if google.get("refresh") and google.get("device") else None
         self.ids = [i for i in saved.get("ids") or [] if PHOTO_ID.fullmatch(i)]
 
     def saved(self) -> dict:
-        return {"link": self.link, "title": self.title, "ids": self.ids}
+        return {"link": self.link, "google": self.google, "title": self.title, "ids": self.ids}
 
     def view(self) -> dict | None:
-        """What screens may know. Never the link, because it opens the album for anyone."""
-        if not self.link:
+        """What screens may know. Never the link or the sign-in key, because they open the albums."""
+        if not self.source:
             return None
-        return {"title": self.title, "ids": self.ids, "problem": self.problem, "busy": self.busy.locked(), "daily": self._daily()}
+        return {
+            "from": "google" if self.google else "icloud",
+            "title": self.title,
+            "ids": self.ids,
+            "problem": self.problem,
+            "busy": self.busy.locked(),
+            "daily": self._daily(),
+        }
 
     def path(self, photo_id: str) -> Path | None:
         """The file of a photo that is in the album now."""
@@ -318,11 +355,35 @@ class Photos:
         title, photos = await Reader(self._web()).album(link)
         if link.strip() != self.link:
             self.ids = []  # Another album, so none of the old photos may show again
+        old, self.google = self.google, None
         self.link, self.title, self.problem = link.strip(), title, ""
         self.look_soon()
         await self._save()
         self._tell()
+        await self._sign_out(old)
         return len(photos)
+
+    async def use_google(self, google: dict) -> None:
+        """Start using the Google Photos albums of someone who just signed in."""
+        old, self.google = self.google, google
+        self.link, self.title, self.ids, self.problem = None, "", [], ""
+        self.look_soon()
+        await self._save()
+        self._tell()
+        await self._sign_out(old)
+
+    async def _sign_out(self, google: dict | None) -> None:
+        """Take this wall out of a Google account that it no longer uses."""
+        if google and self.reader:
+            await self.reader.leave(google)
+
+    async def _read(self) -> tuple[str, list[Photo]]:
+        """The name and photos of whatever is connected."""
+        if self.link:
+            return await Reader(self._web()).album(self.link)
+        if not self.reader:
+            raise PhotoError("Google Photos is not available in this version of Family Wall.")
+        return await self.reader.album(self.google)
 
     def look_soon(self) -> None:
         """Read the album at the next check, without waiting for the hour or day to pass."""
@@ -336,42 +397,47 @@ class Photos:
 
     async def forget(self) -> None:
         """Stop using the album and delete every copy."""
+        old, self.google = self.google, None
         self.link, self.title, self.ids, self.problem = None, "", [], ""
         await self._save()
         async with self.busy:  # A download that was running has stopped by now
             await self._run(shutil.rmtree, self.folder, True)
         self._tell()
+        await self._sign_out(old)
 
     async def check(self, now: float | None = None) -> None:
         """Fetch what is new, if it is time to look."""
         now = time.monotonic() if now is None else now
-        if not self.link or self.busy.locked():
+        if not self.source or self.busy.locked():
             return
         if self.looked is not None and now - self.looked < self._wait():
             return
         async with self.busy:
-            link = None
-            while self.link and self.link != link:  # Goes around again if another album was chosen meanwhile
-                link = self.link
+            source = None
+            while self.source and self.source != source:  # Goes around again if another album was chosen meanwhile
+                source = self.source
                 try:
-                    missing = await self._sync(link)
+                    missing = await self._sync(source)
                     problem = ""
                 except PhotoError as err:
-                    missing, problem = 1, TRYING if str(err) == AWAY else str(err)
-                if self.link == link:
+                    missing, problem = 1, BY_ITSELF.get(str(err), str(err))
+                    if isinstance(err, Removed) and self.source == source:
+                        self.ids = []
+                        await self._run(shutil.rmtree, self.folder, True)
+                if self.source == source:
                     self.problem = problem
                     self.looked = now
                     self.failed = self.failed + 1 if missing else 0
                     await self._save()
         self._tell()
 
-    async def _sync(self, link: str) -> int:
+    async def _sync(self, source: str) -> int:
         """Make the stored copies match the album. Returns how many could not be fetched."""
-        title, photos = await Reader(self._web()).album(link)
+        title, photos = await self._read()
         photos = list({p.id: p for p in photos}.values())[:MAX_PHOTOS]
         await self._run(lambda: self.folder.mkdir(parents=True, exist_ok=True))
         have = await self._run(lambda: {f.stem for f in self.folder.glob("*.jpg")})
-        if self.link != link:
+        if self.source != source:
             return 0
         self.title = title
         ready = [p.id for p in photos if p.id in have]
@@ -382,7 +448,7 @@ class Photos:
             if photo.id in have:
                 continue
             fetched = await self._fetch(photo)
-            if self.link != link:  # Disconnected while this one was downloading
+            if self.source != source:  # Disconnected while this one was downloading
                 return 0
             if not fetched:
                 missing += 1
@@ -404,10 +470,11 @@ class Photos:
 
     async def _fetch(self, photo: Photo) -> bool:
         """Download one photo and store a wall-sized copy."""
+        head = {"Authorization": f"Bearer {photo.access}"} if photo.access else {}
         try:
             async with (
                 asyncio.timeout(90),
-                self._web().get(_apple(photo.url), allow_redirects=False) as reply,
+                self._web().get(_photo_host(photo), headers=head, allow_redirects=False) as reply,
             ):
                 if reply.status != 200 or (reply.content_length or 0) > MAX_BYTES:
                     return False

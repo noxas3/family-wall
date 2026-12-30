@@ -9,6 +9,8 @@
    Everything here gives back HTML. The buttons carry data-sup, which wall.js acts on:
      "0" stops access, and "1", "24" or "168" allow it for that many hours. */
 
+import { HomeDate as Date } from './zone.js';   // dates and times in the home's time zone
+
 /* The choices, in hours. support.py accepts only these. */
 export const TIMES = { 1: '1 hour', 24: '1 day', 168: '7 days' };
 

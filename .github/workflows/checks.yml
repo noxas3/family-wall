@@ -29,6 +29,7 @@ jobs:
       - run: python3 tests/test_logins.py
       - run: pip install aiohttp pillow       # Home Assistant brings these along by itself
       - run: python3 tests/test_photos.py
+      - run: python3 tests/test_google_photos.py
       - run: python3 tests/test_release.py
       - run: node tests/test_update.mjs
       - run: node tests/test_moon.mjs
@@ -36,7 +37,9 @@ jobs:
       - run: node tests/test_music.mjs
       - run: node tests/test_photos.mjs
       - run: node tests/test_todo.mjs
+      - run: node tests/test_gcal.mjs
       - run: node tests/test_text_size.mjs
+      - run: node tests/test_zone.mjs
 
   hassfest:
     name: Home Assistant's own check

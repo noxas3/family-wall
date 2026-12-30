@@ -9,6 +9,7 @@ import { findHomePods, nextVolume } from './music.js';
 import { LINGER, readList, settle } from './todo.js';
 import { supportBar, loginBar } from './support.js';
 import { CSS } from './styles.js';
+import { HomeDate as Date, setZone, zoneName, zoneNow } from './zone.js';   // dates and times in the home's time zone
 
 /* Home Assistant's weather names on the left, our scenes on the right */
 const SCENE = { sunny:'clear', 'clear-night':'clear', partlycloudy:'partly', cloudy:'cloudy', exceptional:'cloudy', fog:'fog', rainy:'rain', pouring:'rain', hail:'rain', lightning:'storm', 'lightning-rainy':'storm', snowy:'snow', 'snowy-rainy':'snow', windy:'wind', 'windy-variant':'wind' };
@@ -75,13 +76,20 @@ class FamilyWallPanel extends HTMLElement {
     // After an update this page is still running the old code, so load the new one. Tried once per version.
     const mine = /\/family_wall\/([^/]+)\//.exec(import.meta.url)?.[1];
     if (m.version && mine && m.version !== mine) { let tried = m.version; try { tried = sessionStorage.familyWall; sessionStorage.familyWall = m.version; } catch (e) { /* storage is off */ } if (tried !== m.version) return location.reload(); }
-    const was = this.server?.setup; this.server = m; const now = m.setup;
-    if (String(was?.calendars) !== String(now.calendars)) { this.events = this.events.filter(e => now.calendars.includes(e.p)); this.loadEvents(); }
+    const was = this.server?.setup; this.server = m; const now = m.setup, moved = this.useZone();
+    if (moved || String(was?.calendars) !== String(now.calendars)) { this.events = this.events.filter(e => now.calendars.includes(e.p)); this.loadEvents(); }
     if (was?.weather !== now.weather) {    // follow a different forecast
       this.unfollow('forecast'); this.forecast = [];
       if (now.weather) this.follow('forecast', f => { this.forecast = f.forecast || []; this.push(); }, { type: 'weather/subscribe_forecast', forecast_type: 'daily', entity_id: now.weather });
     }
     this.layout(); this.push();
+  }
+
+  /* The time zone chosen in setup, or else Home Assistant's own. Whole-day events begin at the
+     home's midnight, so after a change the calendars are read again. Returns true after a change. */
+  useZone() {
+    if (!setZone(this.setup.time_zone, this._hass.config.time_zone)) return false;
+    this.events = []; this.sig = ''; return true;
   }
 
   /* ---------- Decide what this person on this screen should see ---------- */
@@ -104,8 +112,9 @@ class FamilyWallPanel extends HTMLElement {
   /* Which version is running, and what the Marketplace offers */
   updateInfo() { return readUpdate(this._hass, this.server.version); }
   saveSetup(setup) { this.server = { ...this.server, setup }; return this._hass.callWS({ type: 'family_wall/setup', setup }); }
-  /* The slideshow's album. action: connect (with a link), check or forget */
+  /* The slideshow's album. action: connect (with a link), check, forget, or one of the google ones in __init__.py */
   photos() { return this.server.photos; }
+  canGoogle() { return !!this.server.google; }
   albumDo(action, link) { return this._hass.callWS({ type: 'family_wall/photos', action, ...(link && { link }) }); }
   factoryReset() { return this._hass.callWS({ type: 'family_wall/factory_reset' }); }
   closeSetup() { this.setupOpen = false; this.layout(); }
@@ -136,12 +145,13 @@ class FamilyWallPanel extends HTMLElement {
           { step: 'dev', name: 'Lights, outlets and rooms', text: count(items.filter(x => x.dom !== 'camera'), 'light or outlet', 'lights and outlets') },
           { step: 'todo', name: 'To-do lists', text: this.todoIds().map(name).join(', ') || 'None chosen' },
           { step: 'wx', name: 'Weather and storm alerts', text: `${su.weather ? name(su.weather) : 'No forecast'}, alerts ${su.alerts ? 'on' : 'off'}` },
+          { step: 'tz', name: 'Time zone', text: su.time_zone ? zoneName(su.time_zone) : `Same as Home Assistant: ${zoneName(this._hass.config.time_zone)}` },
           { step: 'pics', name: 'Photo slideshow', text: this.server.photos ? this.server.photos.title || 'Album connected' : 'No album' },
           { step: 'wall', name: 'Wall login', text: su.wall_user ? 'Chosen' : 'Not chosen' },
           { step: 'sup', name: 'Support login', text: this.server.support?.user ? 'Chosen' : 'Not chosen' },
         ];
       } : undefined,
-      setupHint: 'To change the calendars, cameras, lights, weather or wall login, open Family wall on a phone signed in as the owner. Setup is at the top.',
+      setupHint: 'To change the calendars, cameras, lights, weather, time zone or wall login, open Family wall on a phone signed in as the owner. Setup is at the top.',
       phoneLink: () => this.server.phone_link,
       // Updates come from GitHub through Home Assistant's Marketplace. Owner only.
       update: admin ? {
@@ -225,13 +235,16 @@ class FamilyWallPanel extends HTMLElement {
     if (!this.server) return;
     const a = new Date(); a.setHours(0, 0, 0, 0); const b = new Date(a); b.setDate(b.getDate() + 8);
     const day = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };   // all-day dates are local, not UTC
-    let missed = false;
+    let missed = false; const zone = zoneNow();
     const lists = await Promise.all(this.setup.calendars.map(async id => {
       try {
         const got = await this._hass.callApi('GET', `calendars/${id}?start=${encodeURIComponent(a.toISOString())}&end=${encodeURIComponent(b.toISOString())}`);
+        // A Google calendar that stops answering still hands out its old events, so look at its state too
+        if (this._hass.entities[id]?.platform === 'remote_calendar' && this._hass.states[id]?.state === 'unavailable') missed = true;
         return got.map(e => { const all = !!e.start.date; return { p: id, title: e.summary || 'Busy', all, start: all ? day(e.start.date) : new Date(e.start.dateTime), end: all ? day(e.end.date) : new Date(e.end.dateTime) }; });
       } catch (err) { missed = true; return this.events.filter(e => e.p === id); }    // keep the last good events if a calendar cannot be reached
     }));
+    if (zone !== zoneNow()) return;            // the time zone changed meanwhile, and a newer read is on its way
     // A calendar that did not answer is tried again after 20 seconds, then waits twice as long each time, up to 15 minutes
     clearTimeout(this.again); this.tries = missed ? (this.tries || 0) + 1 : 0;
     if (missed && this.alive) this.again = setTimeout(() => this.loadEvents(), Math.min(900, 20 * 2 ** (this.tries - 1)) * 1000);
@@ -280,6 +293,7 @@ class FamilyWallPanel extends HTMLElement {
   /* ---------- Gather everything and redraw only when something the wall shows has changed ---------- */
   soon() { if (!this.pending) this.pending = setTimeout(() => { this.pending = 0; this.push(); }, 150); }
   push() {
+    if (this.server && this.useZone()) this.loadEvents();      // Home Assistant's own time zone was changed
     if (this.page) return this.page.refresh();
     if (this.mode === 'wait' && this.server) return this.waitBar();
     if (!this.wall || !this.server) return;

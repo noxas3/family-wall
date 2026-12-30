@@ -2,7 +2,7 @@
 
 A touchscreen family calendar and smart home wall for [Home Assistant](https://www.home-assistant.io/).
 
-- **Calendars** from Apple accounts, with a color for each person
+- **Calendars** from Apple and Google, with a color for each person
 - **Weather scenes** that move with the real forecast, seasons and holidays
 - **Storm alerts** from the National Weather Service (United States)
 - **Lights, outlets and cameras**, chosen in a simple setup on a phone

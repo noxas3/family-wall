@@ -3,6 +3,8 @@
    Only one photo (two during a fade) is ever kept in memory, so a small computer can run it all day.
    Home Assistant downloads the photos and makes them small. See photos.py. */
 
+import { HomeDate as Date } from './zone.js';   // dates and times in the home's time zone
+
 /* ---------- Which photo is next ----------
    Goes through all photos in a random order before any of them comes back. */
 export function createOrder(random = Math.random) {

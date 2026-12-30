@@ -28,7 +28,8 @@ Home Assistant looks for new versions of Family Wall about every two days. **Che
 looks right away. Updates also appear under Settings in Home Assistant.
 
 **To go back to an older version:** open Family Wall in the Marketplace, choose to download it
-again, and pick the version.
+again, and pick the version. Before going back to a version older than 0.12.0, set Setup > Time zone to
+**Same as Home Assistant**, because older versions cannot read that choice.
 
 If you tried version 0.1, delete the `family_wall:` lines from configuration.yaml first.
 
@@ -63,16 +64,35 @@ works too, at the same address.
 Sign in as the owner on a phone or computer and choose **Family wall** from the menu. It walks
 through:
 
-1. **Calendars:** connect each Apple account with an app-specific password.
+1. **Calendars:** connect each Apple account with an app-specific password, and each Google
+   calendar with its private link. See Google Calendar below.
 2. **Cameras:** pick a brand and sign in. See the list below.
 3. **Lights:** switch on what should appear, and pick a room for each.
 4. **Weather:** choose the forecast and storm alerts, and check that the town shown is right.
-5. **Wall login:** create the wall's own user.
-6. **Support (optional):** create a login for the installer. See Support access below.
-7. **Finish.** The wall screen starts by itself.
+5. **Time zone:** starts on Home Assistant's. Pick another if the clock on the wall is wrong.
+6. **Wall login:** create the wall's own user.
+7. **Support (optional):** create a login for the installer. See Support access below.
+8. **Finish.** The wall screen starts by itself.
 
 To change anything later, open **Family wall** as the owner. **Setup** is at the top and lists every
 step with what is chosen now. Tap one to change it, then **Done**. Nothing else is erased.
+
+## Google Calendar
+
+Apple and Google calendars can be mixed. Google needs one link for each calendar, copied on a computer:
+
+1. Open Google Calendar's settings, and choose the calendar under **Settings for my calendars**.
+2. Choose **Integrate calendar**, and copy the link under **Secret address in iCal format**.
+3. Open Family wall as the owner, then **Setup > Calendars > Google**. Give it a name and paste the link.
+
+- **Anyone who has the link can read that calendar.** If it gets out, press **Reset** next to it in
+  Google, which makes a new link and stops the old one.
+- **After a reset**, the wall says a calendar is not answering. In Home Assistant, open **Settings >
+  Devices & services > Remote Calendar**, choose **Reconfigure** for that calendar, and paste the new link.
+- The wall only reads calendars. Add and change events in Google Calendar as usual. Home Assistant asks
+  Google for changes every ten minutes and the wall reads them every fifteen, so allow about half an hour.
+- **No secret address?** Some work and school accounts have it switched off by their administrator.
+- Home Assistant stores the link, so it is also in its backups. Factory reset removes it.
 
 ## Seasons
 
@@ -206,6 +226,25 @@ This is optional. It shows the photos of one iCloud shared album, with no Apple 
 - Upgrading an older album in iOS 27 can change its link. If photos stop arriving, connect the new link.
 - To remove everything from the home: Setup > Photo slideshow > Disconnect. The album in iCloud stays.
 
+### Google Photos (not available yet)
+
+Setup > Photos offers **Sign in with Google** once Google has approved Family Wall. The owner signs in on
+Google's own page and chooses the albums there. New photos in them follow by themselves.
+
+- Only the chosen albums are read. Google leaves out some pictures by itself, such as screenshots.
+- The sign-in key is kept in Home Assistant's storage, which is also in its backups. It is never shown on
+  a screen, and it only opens the albums chosen for this wall.
+- Disconnect, factory reset and deleting Family Wall all delete the copies and sign the wall out of Google.
+- **To test it before the approval:**
+  1. At [console.cloud.google.com](https://console.cloud.google.com), make a project and switch on the
+     **Google Photos Ambient API** in its API library.
+  2. Under **Google Auth Platform**, fill in the branding, choose **External**, and add your own Google
+     account as a test user.
+  3. Make a client of the type **TVs and Limited Input devices**.
+  4. Put its two values in a file named `family_wall_google.json` in Home Assistant's config folder,
+     then restart: `{"client_id": "...", "client_secret": "..."}`
+  5. Google ends test sign-ins after 7 days, so sign in again after that. Never put this file on GitHub.
+
 ## To-do lists
 
 The to-do card is optional and stays hidden until a list is switched on. Signed in as the owner on a
@@ -238,7 +277,7 @@ token, the wake-up cannot reach the screen and this refresh is what brings the w
 
 ## Good to know
 
-- **Passwords** go straight to Home Assistant's own Apple and camera connections. Family Wall
+- **Passwords and Google links** go straight to Home Assistant's own connections. Family Wall
   does not save them. Home Assistant does, and they are in its backups, so keep backups safe.
 - **Setup is owner-only.** The wall's login cannot add accounts or devices.
 - **Cameras** show pictures, not smooth video. Blink takes a new one at most once a minute per

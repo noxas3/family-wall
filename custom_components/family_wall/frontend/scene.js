@@ -2,6 +2,7 @@
    One canvas behind the clock. Each condition below is a list of ingredients:
    cloud = how much sky is covered (0-1), dark = how stormy the colors get (0-1),
    wind = 0-1, rain / snow = number of drops / flakes, fog = 0-1, bolt = seconds between lightning. */
+import { HomeDate as Date } from './zone.js';   // dates and times in the home's time zone
 export const COND={
   clear:{n:'Clear',ic:'sun',cloud:0,dark:0,wind:.12},
   partly:{n:'Partly cloudy',ic:'cloud',cloud:.35,dark:0,wind:.2},
