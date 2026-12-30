@@ -1,5 +1,21 @@
 # What changed
 
+## 0.10.0
+
+- **Photo slideshow:** the wall can show the photos of an iCloud shared album. Connect one under
+  Family wall > Setup > Photo slideshow. Homes without an album see no change.
+- **Full screen:** tap the photo card, or leave the wall alone for 5 minutes. The clock and the next
+  event stay on top, and a touch brings the wall back. Storm alerts and the night screen come first.
+- Choose how soon the photos fill the screen and how often they change in Settings > Photos.
+- Anyone who has an album's link can see that album, so use one with only photos you would share.
+- **To-do lists:** a card on the wall with a list for each person or the whole family. Tap a to-do to
+  tick it off, and tap it again to bring it back. Finished ones stay until midnight under See all.
+- Add to-dos from a phone, in Family wall or in the Home Assistant app.
+- The card is hidden until a list is made or switched on in Setup, under To-do.
+- **Now playing:** if a HomePod is added to Home Assistant, a card on the wall shows the song, the
+  artist and the room, with play, pause and volume. Homes without a HomePod see no change.
+- Switch the card off, or choose which HomePods it includes, in Settings > Devices.
+
 ## 0.7.0
 
 - **Real moon:** the moon at night shows tonight's actual phase, from a thin crescent to full.

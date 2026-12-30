@@ -4,7 +4,7 @@
 import { CSS } from './styles.js';
 import { createSignin, CAMERA_BRANDS } from './signin.js';
 
-const STEPS = [['cal', 'Calendars'], ['cam', 'Cameras'], ['dev', 'Lights'], ['wx', 'Weather'], ['wall', 'Wall login'], ['sup', 'Support'], ['end', 'Finish']];
+const STEPS = [['cal', 'Calendars'], ['cam', 'Cameras'], ['dev', 'Lights'], ['todo', 'To-do'], ['wx', 'Weather'], ['pics', 'Photos'], ['wall', 'Wall login'], ['sup', 'Support'], ['end', 'Finish']];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
@@ -40,7 +40,7 @@ export function createSetup(host, p) {
   const wallUsers = () => users.filter(u => u.is_active && !u.group_ids.includes('system-admin'));   // the wall never gets an administrator
   let known = {};                          // what each brand had before connecting, to spot what is new
   const areaOf = i => { const e = h().entities[i]; return e?.area_id || h().devices[e?.device_id]?.area_id || ''; };
-  const done = { cal: () => S().calendars.length, cam: () => ids(['camera']).some(p.isShown), dev: () => ids(['light', 'switch', 'fan', 'input_boolean']).some(p.isShown), wx: () => !!S().weather, wall: () => !!S().wall_user, sup: () => !!p.support()?.user, end: () => S().done };
+  const done = { cal: () => S().calendars.length, cam: () => ids(['camera']).some(p.isShown), dev: () => ids(['light', 'switch', 'fan', 'input_boolean']).some(p.isShown), todo: () => ids(['todo']).some(p.isShown), wx: () => !!S().weather, pics: () => !!p.photos(), wall: () => !!S().wall_user, sup: () => !!p.support()?.user, end: () => S().done };
 
   /* ---------- Saving ---------- */
   const save = async part => { bad = ''; try { await p.saveSetup({ ...S(), ...part }); } catch (e) { bad = 'That was not saved. Check the connection to Home Assistant and try again.'; } draw(); };
@@ -61,7 +61,7 @@ export function createSetup(host, p) {
   /* ---------- Pieces of the page ---------- */
   const sw = (kind, id, on, sub = '') => `<button role="switch" aria-checked="${on}" data-${kind}="${esc(id)}"><span>${esc(name(id))}${sub ? ` <small>${esc(sub)}</small>` : ''}</span></button>`;
   const field = (label, n, type, more = '') => `<label class="t">${label}<input class="in" id="f-${n}" name="${n}" type="${type}" ${more}></label>`;
-  const send = (kind, text, wait = busy === kind) => `<button class="b go" type="submit" ${wait ? 'disabled' : ''}>${wait ? 'Connecting…' : text}</button>`;
+  const send = (kind, text, wait = busy === kind, doing = 'Connecting…') => `<button class="b go" type="submit" ${wait ? 'disabled' : ''}>${wait ? doing : text}</button>`;
   // The town near the home's location, so a wrong one is noticed before the first storm
   let place = null, placeAt = '';
   const loadPlace = async () => {
@@ -85,10 +85,20 @@ export function createSetup(host, p) {
       <div class="list" id="devs">${c.map(i => { const on = p.isShown(i), a = areaOf(i); return `<div class="item">${sw('dev', i, on, h().areas[a]?.name || '')}${on ? `<select class="in" id="room-${esc(i)}" data-room="${esc(i)}" aria-label="Room for ${esc(name(i))}"><option value="">No room</option>${rooms.map(r => `<option value="${esc(r.area_id)}"${r.area_id === a ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select>` : ''}</div>`; }).join('') || `<p>${all.length ? 'Nothing matches.' : 'No lights or outlets are connected yet.'}</p>`}</div>
       <form data-room-new><h3>Add a room</h3>${field('Room name', 'room', 'text', 'required maxlength="30"')}<button class="b" type="submit">Add room</button></form>
       <h3>Connecting a new brand of switch</h3><p>Every brand signs in differently, so Home Assistant handles this part. Come back here afterward.</p><a class="b" style="display:inline-grid;place-items:center;text-decoration:none" href="/config/integrations/dashboard" data-go>Add a device in Home Assistant</a>`; },
+    /* Optional: to-do lists. Home Assistant keeps them, so its phone app can add to them too. */
+    todo: () => { const c = ids(['todo']); return `<h2>Whose to-dos should show?</h2><p>This is optional. Make a list for each person, or one for the whole family. Anyone at the wall can tick things off, and no card shows until a list is switched on here.</p>
+      ${c.length ? `<div class="list">${c.map(i => sw('dev', i, p.isShown(i))).join('')}</div>` : ''}
+      <form data-todo-new><h3>Make a list</h3>${field('Name', 'todo', 'text', 'required maxlength="30" autocomplete="off" placeholder="Emma"')}<p>Use a name from the calendar and the list gets that person’s color.</p>${send('todo', 'Make list', busy === 'todo', 'Making it…')}</form>
+      <h3>Adding to-dos</h3><p>On a phone, open Family wall and choose To-do, or open To-do lists in the Home Assistant app.</p>`; },
     wx: () => { const c = ids(['weather']), k = h().config; return `<h2>Weather</h2>
       ${c.length ? `<label class="t">Forecast<select class="in" id="f-weather" data-weather><option value="">None</option>${c.map(i => `<option value="${esc(i)}"${S().weather === i ? ' selected' : ''}>${esc(name(i))}</option>`).join('')}</select></label>` : '<p>No forecast is connected. In Home Assistant, add the Meteorologisk institutt (Met.no) integration.</p>'}
       <h3>Severe weather</h3><div class="list"><button role="switch" aria-checked="${S().alerts}" data-alerts><span>Show National Weather Service alerts <small>United States only</small></span></button></div>
       <h3>Is this the right home?</h3>${placeHtml()}<p>This is not a warning system. Keep phone alerts and a weather radio.</p>`; },
+    /* Optional: the photo slideshow. The link is sent once and never shown again, because it opens the album. */
+    pics: () => { const a = p.photos(), n = a?.ids.length; return `<h2>Photo slideshow</h2><p>This is optional. The wall can show the photos of an iCloud shared album, and fill the screen with them when nobody is using it.</p>
+      ${a ? `<div class="box"><h3>${esc(a.title || 'Album connected')}</h3><p>${n} ${n === 1 ? 'photo is' : 'photos are'} on the wall. ${a.problem ? '' : a.busy ? 'Getting more now.' : 'New ones appear within about an hour.'}</p>${a.problem ? `<p class="bad">${esc(a.problem)}</p>` : ''}<div class="row"><button class="b" data-album="check"${a.busy ? ' disabled' : ''}>Look for new photos now</button><button class="b" data-album="forget">${sure ? 'Tap again to disconnect' : 'Disconnect'}</button></div><p>Disconnecting deletes the copies stored in this home. Nothing changes in iCloud.</p></div>` : ''}
+      <form data-album-new><h3>${a ? 'Use another album' : 'Connect an album'}</h3><ol><li>On an iPhone, open Photos and make a shared album just for the wall.</li><li>In the album's sharing options, choose Anyone with the Link. Older iPhones call this Public Website.</li><li>Copy the link and paste it here.</li></ol>
+      ${field('Album link', 'link', 'url', 'required autocomplete="off" autocapitalize="none" placeholder="https://photos.icloud.com/shared/album/…"')}<p><b>Anyone who gets this link can see the album</b>, so only put photos in it that you would not mind a stranger seeing. Videos are left out, and the wall shows the newest 300 photos.</p>${send('album', 'Connect album')}</form>`; },
     wall: () => `<h2>The wall's own login</h2><p>The wall signs in as its own user, so nobody can change Home Assistant from it.</p>
       ${users === null ? '<p>Loading…</p>' : `${wallUsers().length ? `<label class="t">Login for the wall<select class="in" id="f-user" data-user><option value="">Not chosen</option>${wallUsers().map(u => `<option value="${esc(u.id)}"${S().wall_user === u.id ? ' selected' : ''}>${esc(u.name)}</option>`).join('')}</select></label>` : ''}
       <form data-new-user><h3>Create a login</h3>${field('User name', 'username', 'text', 'required value="wall" autocomplete="off" autocapitalize="none"')}${field('Password', 'password', 'password', 'required minlength="8" autocomplete="new-password"')}<p>Write this down. You will enter it once in the wall's kiosk add-on.</p>${send('user', 'Create login')}</form>`}`,
@@ -97,17 +107,17 @@ export function createSetup(host, p) {
       ${s.mine ? '<p>You are signed in as support, so only the owner can change this.</p>' : `${users === null ? '<p>Loading…</p>' : s.user ? `<div class="box"><h3>${esc(mine?.name || 'Support login')}</h3><p>${s.until ? 'Access is on right now.' : 'Access is off, so this login does not work until someone at home allows it.'}</p><button class="b" data-support-none>Stop using this login</button></div>` : `<form data-new-user="support"><h3>Create the support login</h3>${field('User name', 'username', 'text', 'required value="support" autocomplete="off" autocapitalize="none"')}${field('Password', 'password', 'password', 'required minlength="12" autocomplete="new-password"')}<p>At least 12 characters, and a different one for every home. Support needs it to sign in.</p>${send('user', 'Create login')}</form>`}
       <div class="box"><h3>Who has the owner login?</h3><p>The switch only controls the support login. Home Assistant does not let the owner login be switched off, so it should belong to the homeowner and nobody else.</p></div>`}`; },
     end: () => { const n = i => i.length, cams = ids(['camera']).filter(p.isShown), devs = ids(['light', 'switch', 'fan', 'input_boolean']).filter(p.isShown), row = (t, v, s) => `<div class="list"><button data-step="${s}"><span>${t} <small>${v}</small></span></button></div>`; return `<h2>${S().done ? 'Everything is saved' : 'Ready to go'}</h2><p>You can come back and change any of this under Family wall, then Setup.</p>
-      <ul>${[[`${n(S().calendars)} calendars`, n(S().calendars)], [`${n(cams)} cameras`, 1], [`${n(devs)} lights and outlets`, 1], [S().weather ? 'Weather forecast on' : 'No weather forecast', 1], [S().wall_user ? 'Wall login chosen' : 'No wall login yet. The wall needs one to run by itself.', 1]].map(x => `<li>${esc(x[0])}</li>`).join('')}</ul>${placeHtml()}${n(S().calendars) ? '' : '<p class="bad">Choose at least one calendar first.</p>'}<h3>Starting over?</h3><button class="b" data-step="reset">Factory reset…</button>`; },
+      <ul>${[[`${n(S().calendars)} calendars`, n(S().calendars)], [`${n(cams)} cameras`, 1], [`${n(devs)} lights and outlets`, 1], ...(done.todo() ? [[`${n(ids(['todo']).filter(p.isShown))} to-do lists`, 1]] : []), [S().weather ? 'Weather forecast on' : 'No weather forecast', 1], [S().wall_user ? 'Wall login chosen' : 'No wall login yet. The wall needs one to run by itself.', 1]].map(x => `<li>${esc(x[0])}</li>`).join('')}</ul>${placeHtml()}${n(S().calendars) ? '' : '<p class="bad">Choose at least one calendar first.</p>'}<h3>Starting over?</h3><button class="b" data-step="reset">Factory reset…</button>`; },
   };
   /* ---------- Factory reset ---------- */
-  const WALL_BRANDS = ['caldav', ...Object.keys(CAMERA_BRANDS)];
+  const WALL_BRANDS = ['caldav', 'local_todo', ...Object.keys(CAMERA_BRANDS)];
   const loadAccounts = async () => {
     try { accounts = (await h().callWS({ type: 'config_entries/get' })).filter(a => WALL_BRANDS.includes(a.domain)); } catch (e) { accounts = []; bad = 'Could not read the list of connected accounts.'; }
     drop = new Set(accounts.filter(a => (S().accounts || []).includes(a.entry_id)).map(a => a.entry_id)); draw();   // accounts connected some other way start switched off
   };
   PAGE.reset = () => `<h2>Factory reset</h2><p>Use this to hand the wall to another family, or to start over. It cannot be undone.</p>
-    <h3>This erases</h3><ul><li>Which calendars, cameras, lights and weather to show</li><li>Colors, names, layout and the settings PIN</li></ul>
-    <h3>Accounts to disconnect</h3>${accounts === null ? '<p>Loading…</p>' : accounts.length ? `<div class="list">${accounts.map(a => `<button role="switch" aria-checked="${drop.has(a.entry_id)}" data-account="${esc(a.entry_id)}"><span>${esc(a.title)} <small>${esc(a.domain === 'caldav' ? 'Calendar' : CAMERA_BRANDS[a.domain]?.name || a.domain)}</small></span></button>`).join('')}</div><p>These are removed from all of Home Assistant, not only the wall. Accounts connected outside this setup start switched off.</p>` : '<p>No calendar or camera accounts are connected.</p>'}
+    <h3>This erases</h3><ul><li>Which calendars, cameras, lights and weather to show</li><li>Colors, names, layout and the settings PIN</li><li>The slideshow’s photos in this home. The album in iCloud stays.</li></ul>
+    <h3>Accounts and lists to remove</h3>${accounts === null ? '<p>Loading…</p>' : accounts.length ? `<div class="list">${accounts.map(a => `<button role="switch" aria-checked="${drop.has(a.entry_id)}" data-account="${esc(a.entry_id)}"><span>${esc(a.title)} <small>${esc(a.domain === 'caldav' ? 'Calendar' : a.domain === 'local_todo' ? 'To-do list, with everything on it' : CAMERA_BRANDS[a.domain]?.name || a.domain)}</small></span></button>`).join('')}</div><p>These are removed from all of Home Assistant, not only the wall. Accounts connected outside this setup start switched off.</p>` : '<p>No accounts or to-do lists are connected.</p>'}
     <h3>This stays</h3><ul><li>Home Assistant, its lights, rooms and automations</li><li>The wall’s login, so the screen starts again after the next setup</li><li>The support login, switched off</li></ul>
     <button class="b danger" data-erase ${busy || accounts === null ? 'disabled' : ''}>${busy === 'reset' ? 'Erasing…' : sure ? 'Tap again to erase' : 'Erase and start over'}</button>`;
   const erase = async () => {
@@ -136,6 +146,24 @@ export function createSetup(host, p) {
   const load = () => { if (step === 'wall' || step === 'sup') loadUsers(); if (step === 'wx' || step === 'end') loadPlace(); if (step === 'reset') loadAccounts(); };
   const loadUsers = async () => { try { users = (await h().callWS({ type: 'config/auth/list' })).filter(u => !u.system_generated && !u.is_owner); } catch (e) { users = []; bad = 'Could not read the list of logins.'; } draw(); };
 
+  /* Makes a to-do list that lives in Home Assistant, and switches it on for the wall */
+  const makeList = async title => {
+    if (busy || !title) return; busy = 'todo'; bad = good = ''; draw(); const post = (id, data) => h().callApi('POST', 'config/config_entries/flow' + id, data);
+    try {
+      const form = await post('', { handler: 'local_todo', show_advanced_options: false }), r = await post('/' + form.flow_id, { todo_list_name: title });
+      if (r.type === 'abort') bad = 'There is already a list with that name. Switch it on above, or choose another name.';
+      else if (r.type !== 'create_entry') throw r;
+      else {
+        const entry = r.result.entry_id; let id = null;       // the list itself arrives a moment later
+        for (let i = 0; i < 20 && !gone && !(id && h().states[id]); i++) { await wait(300); id = (await h().callWS({ type: 'config/entity_registry/list' })).find(e => e.config_entry_id === entry)?.entity_id; }
+        await p.saveSetup({ ...S(), accounts: [...new Set([...S().accounts || [], entry])], ...(id && { shown: [...new Set([...S().shown, id])], removed: S().removed.filter(x => x !== id) }) });   // remembered for a factory reset
+        if ($('f-todo')) { $('f-todo').value = ''; }
+        good = id ? `${title} is on the wall. Make another, or press Next.` : `${title} was made. Switch it on here once it appears.`;
+      }
+    } catch (e) { bad = 'That list could not be made. Check the connection to Home Assistant and try again.'; }
+    busy = ''; draw();
+  };
+
   /* ---------- Taps, choices and forms ---------- */
   const onClick = e => {
     const away = e.target.closest('a[data-go]');
@@ -150,10 +178,19 @@ export function createSetup(host, p) {
     else if (d.move) go(STEPS[STEPS.findIndex(s => s[0] === step) + +d.move][0]);
     else if (d.cal) save({ calendars: on ? [...S().calendars, d.cal] : S().calendars.filter(x => x !== d.cal) });
     else if (d.dev) choose(d.dev, on);
+    else if (d.album) albumDo(d.album);
     else if ('alerts' in d) save({ alerts: on });
     else if ('supportNone' in d) p.saveSupportLogin(null).then(() => { good = 'That login is switched off for good. You can delete it in Home Assistant under Settings, then People.'; bad = ''; draw(); }).catch(() => { bad = 'That was not saved. Try again.'; draw(); });
     else if ('finish' in d) p.saveSetup({ ...S(), done: true }).then(() => p.closeSetup()).catch(() => { bad = 'That was not saved. Try again.'; draw(); });
     else if ('close' in d) p.closeSetup();
+  };
+  /* Look for new photos, or disconnect the album. Disconnecting takes two taps. */
+  const albumDo = async what => {
+    if (busy) return; bad = good = '';
+    if (what === 'forget' && !sure) { sure = true; draw(); setTimeout(() => { if (sure && step === 'pics') { sure = false; draw(); } }, 6000); return; }
+    sure = false; busy = 'albumdo';
+    try { await p.albumDo(what); good = what === 'forget' ? 'Disconnected. The photos are deleted from this home.' : 'Looking now. New photos appear in a minute or two.'; } catch (e) { bad = 'That did not work. Try again.'; }
+    busy = ''; draw();
   };
   const onChange = async e => {
     const { room, weather, user } = e.target.dataset, v = e.target.value;
@@ -171,7 +208,14 @@ export function createSetup(host, p) {
     if (f.dataset.brand && f.dataset.brand !== 'caldav') return link.submit(f);
     f.querySelectorAll('input[type=password]').forEach(i => { i.value = ''; i.dataset.clear = 1; });   // secrets leave the page as soon as they are sent
     if (f.dataset.brand) { if (!link.busy) { known.caldav = from('caldav'); link.apple(t(v.username), t(v.password)); } }
+    else if ('albumNew' in f.dataset) {
+      if (busy) return; busy = 'album'; bad = good = ''; draw();
+      try { const { count } = await p.albumDo('connect', t(v.link)); good = count ? `Connected. ${count} ${count === 1 ? 'photo' : 'photos'} found, and they are on their way to the wall.` : 'Connected, but the album has no photos yet. Add some and they will appear.'; const i = $('f-link'); if (i) i.dataset.clear = 1; }
+      catch (err) { bad = err?.code === 'not_connected' ? err.message : 'That did not work. Check the connection to Home Assistant and try again.'; }
+      busy = ''; draw();
+    }
     else if ('roomNew' in f.dataset) { bad = good = ''; try { await h().callWS({ type: 'config/area_registry/create', name: t(v.room) }); f.room.dataset.clear = 1; await wait(400); good = `${t(v.room)} added. Choose it for a light above.`; } catch (err) { bad = 'That room could not be added. It may already exist.'; } draw(); }
+    else if ('todoNew' in f.dataset) makeList(t(v.todo));
     else if ('newUser' in f.dataset) {
       if (busy) return; busy = 'user'; bad = good = ''; draw(); let id; const support = f.dataset.newUser === 'support';
       try {
@@ -188,7 +232,7 @@ export function createSetup(host, p) {
   let seen = '';
   return {
     /* Redraw when lights, cameras or calendars come or go, but not while someone is typing or picking */
-    refresh() { const now = JSON.stringify([ids(['calendar', 'camera', 'light', 'switch', 'fan', 'input_boolean', 'weather']).map(i => name(i) + areaOf(i)), Object.keys(h().areas), S(), p.support()]); if (now === seen) return; seen = now; if (!busy && !link.busy && !root.activeElement?.matches('input,select')) draw(); },
+    refresh() { const now = JSON.stringify([ids(['calendar', 'camera', 'light', 'switch', 'fan', 'input_boolean', 'weather', 'todo']).map(i => name(i) + areaOf(i)), Object.keys(h().areas), S(), p.support(), p.photos()]); if (now === seen) return; seen = now; if (!busy && !link.busy && !root.activeElement?.matches('input,select')) draw(); },
     destroy() { gone = true; link.cancel(); on.forEach(([k, f]) => root.removeEventListener(k, f)); },
   };
 }

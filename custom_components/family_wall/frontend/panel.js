@@ -5,6 +5,8 @@ import { createWall } from './wall.js';
 import { createSetup } from './setup.js';
 import { qrSvg } from './qr.js';
 import { readUpdate } from './update.js';
+import { findHomePods, nextVolume } from './music.js';
+import { LINGER, readList, settle } from './todo.js';
 import { supportBar, loginBar } from './support.js';
 import { CSS } from './styles.js';
 
@@ -21,7 +23,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 class FamilyWallPanel extends HTMLElement {
   constructor() {
     super();
-    this.events = []; this.forecast = []; this.pics = {}; this.asked = {}; this.taps = {}; this.server = null; this.sig = '';
+    this.events = []; this.forecast = []; this.pics = {}; this.asked = {}; this.taps = {}; this.volumes = {}; this.lists = {}; this.ticks = {}; this.server = null; this.sig = '';
   }
   get hass() { return this._hass; }
   get setup() { return this.server.setup; }
@@ -31,7 +33,7 @@ class FamilyWallPanel extends HTMLElement {
     this.alive = false; this.running = false; this.sig = ''; this.mode = '';
     if (this.back) this._hass.connection.removeEventListener('ready', this.back);
     for (const k of Object.keys(this.links || {})) this.unfollow(k);
-    clearTimeout(this.again);
+    clearTimeout(this.again); clearTimeout(this.settle); clearTimeout(this.lingering); this.lists = {}; this.ticks = {};
     clearInterval(this.timer); clearInterval(this.watching); clearTimeout(this.pending); this.pending = 0; this.ro?.disconnect(); this.wall?.destroy(); this.page?.destroy(); this.wall = this.page = null; this.server = null;
   }
 
@@ -102,6 +104,9 @@ class FamilyWallPanel extends HTMLElement {
   /* Which version is running, and what the Marketplace offers */
   updateInfo() { return readUpdate(this._hass, this.server.version); }
   saveSetup(setup) { this.server = { ...this.server, setup }; return this._hass.callWS({ type: 'family_wall/setup', setup }); }
+  /* The slideshow's album. action: connect (with a link), check or forget */
+  photos() { return this.server.photos; }
+  albumDo(action, link) { return this._hass.callWS({ type: 'family_wall/photos', action, ...(link && { link }) }); }
   factoryReset() { return this._hass.callWS({ type: 'family_wall/factory_reset' }); }
   closeSetup() { this.setupOpen = false; this.layout(); }
 
@@ -129,7 +134,9 @@ class FamilyWallPanel extends HTMLElement {
           { step: 'cal', name: 'Calendars', text: su.calendars.map(name).join(', ') || 'None chosen' },
           { step: 'cam', name: 'Cameras', text: count(items.filter(x => x.dom === 'camera'), 'camera', 'cameras') },
           { step: 'dev', name: 'Lights, outlets and rooms', text: count(items.filter(x => x.dom !== 'camera'), 'light or outlet', 'lights and outlets') },
+          { step: 'todo', name: 'To-do lists', text: this.todoIds().map(name).join(', ') || 'None chosen' },
           { step: 'wx', name: 'Weather and storm alerts', text: `${su.weather ? name(su.weather) : 'No forecast'}, alerts ${su.alerts ? 'on' : 'off'}` },
+          { step: 'pics', name: 'Photo slideshow', text: this.server.photos ? this.server.photos.title || 'Album connected' : 'No album' },
           { step: 'wall', name: 'Wall login', text: su.wall_user ? 'Chosen' : 'Not chosen' },
           { step: 'sup', name: 'Support login', text: this.server.support?.user ? 'Chosen' : 'Not chosen' },
         ];
@@ -149,6 +156,14 @@ class FamilyWallPanel extends HTMLElement {
       save: settings => this._hass.callWS({ type: 'family_wall/save', settings }),
       toggle: id => call('homeassistant', 'toggle', { entity_id: id }),
       allOff: ids => ids.length ? call('homeassistant', 'turn_off', { entity_id: ids }) : null,
+      // One slideshow photo, kept in memory. Only signed-in screens can fetch it.
+      photo: async id => { const r = await this._hass.fetchWithAuth('/api/family_wall/photo/' + id, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error('No photo'); return URL.createObjectURL(await r.blob()); },
+      // The HomePod card. ids: every speaker that plays this song.
+      music: (ids, play) => call('media_player', play ? 'media_play' : 'media_pause', { entity_id: ids }),
+      volume: (ids, up) => this.changeVolume(ids, up),
+      // The to-do card. key: the to-do's id, or its text when the list gives no ids
+      tick: (list, key, done) => this.tick(list, key, done),
+      addTodo: (list, text) => call('todo', 'add_item', { entity_id: list, item: text }),
       checkPin: pin => this._hass.callWS({ type: 'family_wall/pin', action: 'check', pin }),
       setPin: pin => this._hass.callWS(pin ? { type: 'family_wall/pin', action: 'set', pin } : { type: 'family_wall/pin', action: 'clear' }),
       // Opening a camera: take a new picture where the brand allows it
@@ -167,6 +182,42 @@ class FamilyWallPanel extends HTMLElement {
       // While a plugged-in local camera is open full size, fetch a picture every second
       watch: id => { clearInterval(this.watching); this.watched = id; if (id && !this.sleepy(id)) this.watching = setInterval(() => this.picture(id), 1000); },
     };
+  }
+
+  /* ---------- HomePods ----------
+     A HomePod takes a moment to report its new volume. Until then the wall shows the volume it asked
+     for, so quick taps add up. volumes holds that as {level, until}. */
+  homePods() {
+    return findHomePods(this._hass).map(p => { const v = this.volumes[p.id]; return { ...p, volume: v && Date.now() < v.until ? v.level : p.volume, art: p.art && this._hass.hassUrl(p.art) }; });
+  }
+  async changeVolume(ids, up) {
+    const jobs = this.homePods().filter(p => ids.includes(p.id) && p.canVolume).map(p => {
+      if (p.volume == null) return this._hass.callService('media_player', up ? 'volume_up' : 'volume_down', { entity_id: p.id });   // it has not said how loud it is
+      const level = nextVolume(p.volume, up); this.volumes[p.id] = { level, until: Date.now() + 3000 };
+      return this._hass.callService('media_player', 'volume_set', { entity_id: p.id, volume_level: level / 100 });
+    });
+    this.push(); clearTimeout(this.settle); this.settle = setTimeout(() => this.push(), 3100);   // then show what the speaker says
+    try { await Promise.all(jobs); } catch (e) { for (const id of ids) delete this.volumes[id]; this.push(); throw e; }
+  }
+
+  /* ---------- To-do lists ----------
+     Home Assistant sends each list when it is opened and again after every change, from any phone or
+     screen. lists holds what it sent, by list. ticks holds taps from this screen, see readList in todo.js. */
+  todoIds() { return Object.keys(this._hass.states).filter(id => id.startsWith('todo.') && this.isShown(id)); }
+  todos() {
+    const st = this._hass.states, ids = this.todoIds(), live = ids.filter(id => st[id].state !== 'unavailable');
+    // Follow each chosen list. One that went away is dropped, and followed again once it is back.
+    for (const k of Object.keys(this.links || {})) if (k.startsWith('todo.') && !live.includes(k)) { this.unfollow(k); delete this.lists[k]; }
+    // Home Assistant can restart one list without saying so. Then its count no longer matches what was sent, so ask again, once per change.
+    for (const id of live) if (this.lists[id] && +st[id].state !== this.lists[id].filter(x => x.status !== 'completed').length && this.asked[id] !== st[id].last_changed) { this.asked[id] = st[id].last_changed; this.unfollow(id); }
+    for (const id of live) if (!this.links[id]) this.follow(id, m => { this.lists[id] = m.items || []; this.push(); }, { type: 'todo/item/subscribe', entity_id: id });
+    return ids.map(id => { settle(this.ticks[id] ||= {}, this.lists[id]); return readList(id, st[id], this.lists[id], this.ticks[id]); }).sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+  }
+  async tick(id, key, done) {
+    const mine = (this.ticks[id] ||= {})[key] = { done, at: Date.now() };      // show it at once
+    this.push(); clearTimeout(this.lingering); this.lingering = setTimeout(() => this.push(), LINGER + 100);
+    try { await this._hass.callService('todo', 'update_item', { entity_id: id, item: key, status: done ? 'completed' : 'needs_action' }); }
+    catch (e) { if (this.ticks[id]?.[key] === mine) delete this.ticks[id][key]; this.push(); throw e; }
   }
 
   /* ---------- Calendars ---------- */
@@ -252,7 +303,8 @@ class FamilyWallPanel extends HTMLElement {
       season: this.server.season || null, mph: a?.wind_speed == null ? null : Math.round(mph),
       calOk: !this.tries, alertsOk: this.server.alerts_ok, online: h.connected, south: h.config.latitude < 0,
       people: this.setup.calendars.map((id, i) => ({ id, name: st[id]?.attributes.friendly_name || id.split('.')[1], color: COLORS[i % COLORS.length] })),
-      events: this.events, cams,
+      events: this.events, cams, pods: this.homePods(), photos: this.server.photos || null,
+      todos: this.todos().map((t, i) => ({ ...t, color: COLORS[(i + 2) % COLORS.length] })),
       rooms: Object.entries(rooms).sort(([a], [b]) => (a === 'Other') - (b === 'Other') || a.localeCompare(b)).map(([name, items]) => ({ name, items: items.sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true })) })),
     };
     const sig = JSON.stringify([data, this.server.settings, this.server.locked, Math.floor(Date.now() / 300000)]);
