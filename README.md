@@ -6,6 +6,7 @@ A touchscreen family calendar and smart home wall for [Home Assistant](https://w
 - **Weather scenes** that move with the real forecast, seasons and holidays
 - **Storm alerts** from the National Weather Service (United States)
 - **Lights, outlets and cameras**, chosen in a simple setup on a phone
+- **Now playing** on a HomePod, with play, pause and volume
 - **Updates** with one tap
 - **Support access** that the household switches on and off, with a banner while support is signed in
 - **New login notices**, so nobody is added to the home without the owner knowing

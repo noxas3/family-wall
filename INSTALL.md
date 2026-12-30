@@ -174,6 +174,19 @@ with. Volunteers maintain it, so a eufy change can break it.
 
 To offer another brand, add one line to `CAMERA_BRANDS` in `frontend/signin.js`.
 
+## HomePod
+
+The Now playing card appears by itself when a HomePod is in Home Assistant, and there is nothing to
+switch on in Family Wall. Home Assistant usually finds a HomePod on the home network and offers it
+under **Settings > Devices & services**, as **Apple TV**. An Apple TV alone does not bring up the card.
+
+- If the HomePod will not connect, open the **Home** app on an iPhone, go to **Home Settings >
+  Speakers & TV**, and allow **Everyone** or **Anyone On the Same Network**.
+- Speakers playing the same song share one row, and its buttons work on all of them.
+- A paused song stays on the card for 30 minutes.
+- Sound that an Apple TV plays through a HomePod belongs to the Apple TV, so it may not show.
+- To switch the card off or leave out a HomePod: Settings > Devices, on the wall or a phone.
+
 ## Start the wall screen
 
 Install the HAOSKiosk add-on. Enter the wall login, and set the dashboard to `family-wall`.

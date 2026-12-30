@@ -77,6 +77,15 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;touch-actio
 #wall #sleep{position:absolute;inset:0;z-index:4;background:#000;color:#6d6257;text-align:center;font-size:210px;font-weight:600;letter-spacing:-.04em;width:100%}
 #sleep small{display:block;font-size:30px;letter-spacing:0;font-weight:500}
 #wall #gear{width:56px;height:56px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--ln);display:grid;place-items:center}#gear svg{width:30px;height:30px}
+/* The column on the right: lights, then the HomePod card. Without lights the card is a strip under the calendar. */
+#side{display:flex;flex-direction:column;gap:18px;min-height:0}#side #home{flex:1;min-height:0}
+#play{flex:none;max-height:min(350px,56%);overflow:auto;scrollbar-width:none;background:var(--cd);border-radius:22px;padding:16px;display:grid;gap:16px}
+.song{display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;align-items:center}.song+.song{border-top:2px solid var(--ln);padding-top:16px}
+.art{position:relative;width:72px;height:72px;border-radius:12px;overflow:hidden;background:var(--ln);color:var(--mu);display:grid;place-items:center}.art svg{width:34px;height:34px}.art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.what{line-height:1.2;font-size:calc(17px*var(--z))}.what>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.what b{font-size:calc(20px*var(--z));font-weight:700}.what small{font-size:calc(16px*var(--z));color:var(--mu)}
+.keysm{grid-column:1/-1;display:flex;align-items:center;gap:8px}.keysm output{flex:1;text-align:center;font-size:19px;font-weight:600;font-variant-numeric:tabular-nums}
+#wall .keysm button{flex:none;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;box-shadow:inset 0 0 0 2px var(--ln)}#wall .keysm .go{background:var(--ac);color:var(--ai);box-shadow:none;margin-right:auto}.keysm svg{width:26px;height:26px}
+.nohome #play{grid-template-columns:repeat(auto-fit,minmax(480px,1fr));max-height:120px;padding:12px 16px}.nohome .song{grid-template-columns:72px minmax(0,1fr) auto}.nohome .song+.song{border:0;padding:0}.nohome .keysm{grid-column:auto}.nohome .keysm output{min-width:64px}
 #rooms{flex:1;min-height:0;overflow:auto;margin-bottom:10px}#rooms h3:first-child{margin-top:0}
 /* Settings sheet on the wall. It covers the calendar but leaves the scene in view, so changes show live. */
 #set{position:absolute;inset:24px;z-index:2;background:var(--cd);color:var(--ik);border-radius:22px;display:grid;grid-template-columns:270px minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;overflow:hidden;--pg:var(--cd);--pi:var(--ik);--pm:var(--mu);--pl:var(--ln);--pa:var(--ac);--pt:var(--ai)}

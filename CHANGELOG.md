@@ -1,5 +1,11 @@
 # What changed
 
+## 0.8.0
+
+- **Now playing:** if a HomePod is added to Home Assistant, a card on the wall shows the song, the
+  artist and the room, with play, pause and volume. Homes without a HomePod see no change.
+- Switch the card off, or choose which HomePods it includes, in Settings > Devices.
+
 ## 0.7.0
 
 - **Real moon:** the moon at night shows tonight's actual phase, from a thin crescent to full.

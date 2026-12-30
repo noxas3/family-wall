@@ -7,6 +7,7 @@
      mode      'wall' (the 24" screen) or 'phone' (settings only)
      api       save(settings), toggle(id), allOff(ids), snapshot(id), checkPin(pin),
                setPin(pin or null), pinHint (optional text),
+               music(ids, play) plays or pauses HomePods, volume(ids, up) makes them louder or softer,
                watch(id or null) when a camera is opened or closed,
                phoneLink() gives the address for the QR code,
                update {check(), install(), restart()} for the owner,
@@ -20,6 +21,7 @@ import { CSS } from './styles.js';
 import { COND, createScene } from './scene.js';
 import { moonPhase } from './moon.js';
 import { spanBars, lateNight } from './spans.js';
+import { nowPlaying } from './music.js';
 import { supportBar, supportPage, loginBar, loginList } from './support.js';
 
 export const EMPTY = {
@@ -32,6 +34,7 @@ export const EMPTY = {
   events: [],                            // {p: person id, start: Date, end: Date, all: true/false, title}
   rooms: [],                             // {name, items:[{id, name, icon:'bulb'|'plug', on, ok}]}
   cams: [],                              // {id, name, src or art, when: Date|null, still: true/false}
+  pods: [],                              // the HomePods, see findHomePods in music.js. Empty: no card.
   update: null,                          // see readUpdate in update.js. Owner only.
   support: null,                         // see support.js. mine: true when support is the one looking
   logins: [], owner: false,              // new logins: {id, name, admin, state}. owner: this person can decide
@@ -39,9 +42,9 @@ export const EMPTY = {
 
 /* ---------- Homeowner choices and their starting values ---------- */
 export const DEFAULTS = { look:'coast', custom:null, scene:'shore', fx:'full', view:'week', side:'left', text:'normal', clock:'h12', title:'Family calendar',
-  panels:{ weather:true, home:true }, camView:'tiles', hidden:[], favs:[], seasons:true, holidays:true, holOff:['hanukkah','lunar','eid'], takeover:true, sleep:true, from:22, to:6, people:{} };
+  panels:{ weather:true, home:true, music:true }, camView:'tiles', hidden:[], favs:[], seasons:true, holidays:true, holOff:['hanukkah','lunar','eid'], takeover:true, sleep:true, from:22, to:6, people:{} };
 export const OPT = { camView:{tiles:'Pictures',button:'Button only',off:'Off'}, fx:{full:'Dramatic',calm:'Calm'}, scene:{shore:'Shore',hills:'Hills',peaks:'Mountains',forest:'Forest',prairie:'Prairie',desert:'Desert',bayou:'Bayou',jungle:'Jungle',polar:'Polar'}, view:{week:'Week',today:'Today and tomorrow'}, side:{left:'Left',right:'Right'}, text:{normal:'Normal',large:'Large'}, clock:{h12:'12 hour',h24:'24 hour'} };
-const PANELS = { weather:'Weather', home:'Smart home' };
+const PANELS = { weather:'Weather', home:'Smart home', music:'Now playing on HomePod' };
 const LOOKS={coast:['Coast','#0b5f73','#ff7a59'],meadow:['Meadow','#2f7d4a','#ffd24a'],dusk:['Dusk','#38204e','#ffb35c'],night:['Night','#101815','#9be0b0'],custom:['Custom']};
 
 /* ---------- Custom colors ----------
@@ -61,6 +64,11 @@ export const customLook = c => {
   return { gr, og: '#ffffff', cd, ik, mu: until(blend(ik, cd, .3), ik, cd, 5), ln: blend(cd, ik, .16), ac: c.ac, ai: contrast(deep, c.ac) >= 4.5 ? deep : contrast('#ffffff', c.ac) >= 4.5 ? '#ffffff' : '#000000', h1: blend(gr, '#ffffff', .55), h2: blend(gr, '#ffffff', .24), h3: gr };
 };
 const IC={
+ note:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V6l11-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="17.500" cy="16" r="2.500"/></svg>',
+ play:'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.500v15a1 1 0 0 0 1.500.9l12-7.500a1 1 0 0 0 0-1.800l-12-7.500A1 1 0 0 0 7 4.500z"/></svg>',
+ pause:'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="4" width="5" height="16" rx="1.500"/><rect x="14" y="4" width="5" height="16" rx="1.500"/></svg>',
+ less:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>',
+ more:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>',
  cam:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="13" height="12" rx="3"/><path d="M15 11l7-4v10l-7-4z"/></svg>',
  bulb:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M8.5 14.5A6 6 0 1 1 15.500 14.500c-.6.6-.9 1.200-1 2h-5c-.1-.8-.4-1.400-1-2z"/></svg>',
  plug:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></svg>',
@@ -80,7 +88,7 @@ const HTML = `
   <section id="scene" aria-label="Clock and weather"><canvas id="sky" width="410" height="900" aria-hidden="true"></canvas><div id="clock"></div><div id="alert" role="alert" hidden></div><div id="wx"></div><button id="grow" aria-label="Show weather full screen"></button></section>
   <section id="main">
     <div id="cal"><header><h2 id="fam"></h2><div id="legend"></div><button id="gear" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6.500"/><circle cx="12" cy="12" r="2.200"/><path d="M12 2v3.500M12 18.500V22M2 12h3.500M18.500 12H22M4.930 4.930L7.400 7.400M16.600 16.600l2.470 2.470M4.930 19.070L7.400 16.600M16.600 7.400l2.470-2.470"/></svg></button></header><div id="days"></div></div>
-    <div id="home"></div><div id="cams"></div>
+    <div id="side"><div id="home"></div><div id="play" role="group" aria-label="Now playing"></div></div><div id="cams"></div>
     <div id="set" role="dialog" aria-label="Settings" hidden></div>
   </section>
   <div id="live" hidden></div><div id="flash"></div><div id="net" role="status"></div>
@@ -214,6 +222,17 @@ export function createWall(host, api, mode = 'wall') {
   /* An event over several days: one bar across all of them. Taps go through to the day underneath. */
   const barHtml = (b, ps) => `<div class="bar${evLook(b.e, ps, cuts(b.before, b.after))};grid-column:${b.from + 1}/${b.to + 2};grid-row:${b.lane + 1}">${b.e.all || b.before ? '' : `<small>${at(b.e.start)}</small> `}${esc(b.e.title)}</div>`;
   const camHtml = (c, big) => `<button class="cam" data-cam="${esc(c.id)}" aria-label="Open ${esc(c.name)} camera">${c.src ? `<img src="${esc(c.src)}" alt="">` : c.art || '<div class="none">No picture yet</div>'}<span>${esc(c.name)}${c.when ? `<small>${ago(c.when)}</small>` : ''}</span></button>`;
+  /* One song on the HomePod card. The volume number is filled in afterward, so a tap on it never reloads the cover. */
+  const songHtml = r => { const ids = esc(r.ids.join()), where = esc(r.rooms.join(', ')), title = esc(r.title || 'Playing'); return `<div class="song"><div class="art">${IC.note}${r.art ? `<img src="${esc(r.art)}" alt="">` : ''}</div><div class="what"><b>${title}</b>${r.by ? `<span>${esc(r.by)}</span>` : ''}<small>${r.playing ? '' : 'Paused, '}${where}</small></div>
+    ${r.canPlay || r.canVolume ? `<div class="keysm">${r.canPlay ? `<button class="go" data-music="${ids}" data-play="${r.playing ? 0 : 1}" aria-label="${r.playing ? 'Pause' : 'Play'} ${title}, ${where}">${r.playing ? IC.pause : IC.play}</button>` : ''}${r.canVolume ? `<button data-vol="${ids}" data-up="0" aria-label="Quieter, ${where}">${IC.less}</button><output aria-label="Volume, ${where}"></output><button data-vol="${ids}" data-up="1" aria-label="Louder, ${where}">${IC.more}</button>` : ''}</div>` : ''}</div>`; };
+  /* The HomePod card. It returns false when there is no HomePod, or when the card is switched off. */
+  const drawMusic = () => {
+    const el = $('play'), pods = D.pods.filter(p => shown(p.id)), on = S.panels.music && pods.length > 0; el.hidden = !on; if (!on) return false;
+    const rows = nowPlaying(pods), away = pods.every(p => p.state === 'unavailable');
+    put(el, rows.map(songHtml).join('') || `<div class="song quiet"><div class="art">${IC.note}</div><div class="what"><b>${away ? 'HomePod is offline' : 'Nothing playing'}</b>${away ? '' : '<small>HomePod</small>'}</div></div>`);
+    el.querySelectorAll('.song').forEach((x, i) => { const out = x.querySelector('output'), v = rows[i]?.volume; if (out) out.textContent = v == null ? 'Volume' : `${v}%`; });
+    return true;
+  };
   const drawWall = () => {
     const w = $('wall'), pn = S.panels, now = new Date();
     w.dataset.look = S.look; const party = HOLIDAYS[holiday()], own = party ? customLook(party) : S.look === 'custom' && customLook(S.custom);
@@ -247,6 +266,7 @@ export function createWall(host, api, mode = 'wall') {
     $('home').hidden = !lights; $('main').classList.toggle('nohome', !lights);
     put($('home'), rooms.length ? `<div id="rooms">${rooms.map(r => `<h3>${esc(r.name)}</h3>${r.items.map(d => `<button class="dev${d.on ? ' on' : ''}${d.ok ? '' : ' gone'}" data-dev="${esc(d.id)}" aria-pressed="${d.on}"${d.ok ? '' : ' disabled'}>${IC[d.icon]}<span>${esc(d.name)}</span><i>${d.ok ? d.on ? 'On' : 'Off' : 'Offline'}</i></button>`).join('')}`).join('')}</div><button id="off">All off</button>` : '<p class="empty">Lights and outlets appear here once they are chosen in setup.</p>');
     if ($('rooms')) $('rooms').scrollTop = y;
+    const music = drawMusic(); $('side').hidden = !lights && !music;     // under the lights, or a strip under the calendar when there are none
     // Three favorite cameras, plus a button when there are more
     const f = favs(), more = cams().length > f.length;
     const bar = S.camView === 'button';     // one slim button instead of pictures
@@ -254,7 +274,7 @@ export function createWall(host, api, mode = 'wall') {
     $('cams').style.gridTemplateColumns = bar ? '1fr' : `repeat(${f.length || 1},minmax(0,1fr))${more ? ' 150px' : ''}`;
     put($('cams'), bar ? `<button class="allc" data-act="allcams">${IC.cam}Show cameras</button>` : f.map(c => camHtml(c)).join('') + (more ? `<button class="allc" data-act="allcams">All ${cams().length} cameras</button>` : ''));
     drawBar();                             // before measuring, because the bar makes the calendar shorter
-    const layout = [$('wall').className, box.shownHtml, big, lights, bar, $('cams').hidden].join('|');
+    const layout = [$('wall').className, box.shownHtml, big, lights, bar, $('cams').hidden, !lights && music && $('play').shownHtml].join('|');
     if (box.fitted !== layout) { box.fitted = layout; fitDays(box); }
     drawOverlay(); sheet();
   };
@@ -307,7 +327,7 @@ export function createWall(host, api, mode = 'wall') {
   const PAGES = {
     look: ['Appearance', () => grp('Holiday themes', `<div class="list">${sw('data-bool="holidays"', S.holidays, 'Use holiday themes')}</div>${S.holidays ? `<button class="b" data-act="hols" aria-expanded="${pickHols}">${pickHols ? 'Hide the list' : 'Choose holidays'}</button>${pickHols ? `<div class="list">${Object.entries(HOLIDAYS).map(([k, x]) => sw(`data-hol="${k}"`, !S.holOff.includes(k), x.n)).join('')}</div>` : ''}` : ''}`, holiday() ? `The ${HOLIDAYS[holiday()].n} theme is showing. Your own colors and scene come back when it is over, or when you switch this off.` : 'Each holiday brings its own colors and scene for the day. The weather still shows.') + grp('Colors', `<div class="row">${Object.entries(LOOKS).map(([k, v]) => { if (k === 'custom') v = ['Custom', S.custom?.bg || '#8a2b52', S.custom?.ac || '#6ea8ff']; return `<button class="b sw" data-set="look" data-v="${k}" aria-pressed="${S.look === k}" style="--a:${v[1]};--z2:${v[2]}">${v[0]}</button>`; }).join('')}</div>`) + custom() + grp('Scene', seg('scene', OPT.scene)) + grp('Seasons', `<div class="list">${sw('data-bool="seasons"', S.seasons, 'Follow the seasons')}</div>`, plantsNow()) + grp('Text size', seg('text', OPT.text)) + grp('Clock', seg('clock', OPT.clock)) + grp('Clock and weather side', seg('side', OPT.side))],
     cal: ['Calendar', () => grp('Title', `<input class="in" id="in-title" data-in="title" aria-label="Calendar title" maxlength="28" value="${esc(S.title)}">`) + grp('Show', seg('view', OPT.view)) + grp('People', people().map((p, i) => `<div class="per"><input type="color" id="in-c${i}" data-in="c" data-p="${esc(p.id)}" aria-label="Color for ${esc(p.name)}" value="${esc(p.color)}"><input class="in" id="in-n${i}" data-in="n" data-p="${esc(p.id)}" aria-label="Name of person ${i + 1}" maxlength="12" value="${esc(p.name)}"></div>`).join(''), 'Events are added and changed in Apple Calendar as usual.')],
-    home: ['Devices', () => { const f = favs().map(c => c.id); return grp('Panels', `<div class="list">${Object.entries(PANELS).map(([k, t]) => sw(`data-panel="${k}"`, S.panels[k], t)).join('')}</div>`) + (D.cams.length ? grp('Cameras on the main screen', seg('camView', OPT.camView), 'Button only shows a Show cameras button. Tap it to see them all.') : '') + (D.rooms.length ? grp('Lights and outlets on the wall', `<div class="list">${D.rooms.map(r => r.items.map(d => sw(`data-hide="${esc(d.id)}"`, shown(d.id), d.name, r.name)).join('')).join('')}</div>`, 'Hiding something here only removes its button. It still works.') + grp('Rooms', api.openSetup ? '<button class="b" data-act="rooms">Change rooms</button>' : '', api.openSetup ? 'Pick a room under each light, or add a new room.' : 'To move a light to another room, open Family wall on a phone signed in as the owner, then Devices, then Change rooms. The code under Setup opens it.') : '') + (D.cams.length ? (S.camView === 'tiles' ? grp('Favorite cameras', `<div class="row">${cams().map(c => `<button class="b" data-fav="${esc(c.id)}" aria-pressed="${f.includes(c.id)}">${esc(c.name)}</button>`).join('')}</div>`, 'Up to three show under the calendar. The rest are under All cameras.') : '') + grp('Which cameras to include', `<div class="list">${D.cams.map(c => sw(`data-hide="${esc(c.id)}"`, shown(c.id), c.name)).join('')}</div>`, 'Hidden cameras keep working in their own app.') : ''); }],
+    home: ['Devices', () => { const f = favs().map(c => c.id); return grp('Panels', `<div class="list">${Object.entries(PANELS).filter(([k]) => k !== 'music' || D.pods.length).map(([k, t]) => sw(`data-panel="${k}"`, S.panels[k], t)).join('')}</div>`) + (D.pods.length > 1 && S.panels.music ? grp('HomePods to include', `<div class="list">${D.pods.map(p => sw(`data-hide="${esc(p.id)}"`, shown(p.id), p.name)).join('')}</div>`, 'The card shows what these are playing.') : '') + (D.cams.length ? grp('Cameras on the main screen', seg('camView', OPT.camView), 'Button only shows a Show cameras button. Tap it to see them all.') : '') + (D.rooms.length ? grp('Lights and outlets on the wall', `<div class="list">${D.rooms.map(r => r.items.map(d => sw(`data-hide="${esc(d.id)}"`, shown(d.id), d.name, r.name)).join('')).join('')}</div>`, 'Hiding something here only removes its button. It still works.') + grp('Rooms', api.openSetup ? '<button class="b" data-act="rooms">Change rooms</button>' : '', api.openSetup ? 'Pick a room under each light, or add a new room.' : 'To move a light to another room, open Family wall on a phone signed in as the owner, then Devices, then Change rooms. The code under Setup opens it.') : '') + (D.cams.length ? (S.camView === 'tiles' ? grp('Favorite cameras', `<div class="row">${cams().map(c => `<button class="b" data-fav="${esc(c.id)}" aria-pressed="${f.includes(c.id)}">${esc(c.name)}</button>`).join('')}</div>`, 'Up to three show under the calendar. The rest are under All cameras.') : '') + grp('Which cameras to include', `<div class="list">${D.cams.map(c => sw(`data-hide="${esc(c.id)}"`, shown(c.id), c.name)).join('')}</div>`, 'Hidden cameras keep working in their own app.') : ''); }],
     wx: ['Weather', () => grp('Animation', seg('fx', OPT.fx), 'Calm slows the motion and removes lightning flashes.') + grp('Severe weather', `<div class="list">${sw('data-bool="takeover"', S.takeover, 'Fill the screen when an alert starts')}</div>`, 'Red alert boxes always show. Keep phone alerts and a weather radio too, because this screen can miss a warning.')],
     sleep: ['Sleep', () => grp('Night screen', `<div class="list">${sw('data-bool="sleep"', S.sleep, 'Dim the screen at night')}</div>`) + (S.sleep ? `<div class="per2">${hours('from', 'Dim at', 18, 23)}${hours('to', 'Brighten at', 4, 10)}</div>` : '') + grp('', '', 'Touch the screen at any time to wake it.')],
     lock: ['Lock and reset', () => pad?.mode === 'new' ? padHtml() : grp('Settings PIN', `<div class="list">${sw('data-act="lock"', locked, 'Ask for a PIN on the wall')}</div>`, 'This keeps children and guests out of settings. Lights and the calendar still work without it.') + grp('Start over', '<button class="b" data-act="reset">Reset display settings</button>', 'Puts back the original look and layout. Calendars, lights and cameras stay connected.') + grp('Factory reset', api.openSetup ? '<button class="b" data-act="factory">Factory reset…</button>' : '', api.openSetup ? 'Erases the whole setup, for a new family or a fresh start. You choose what to erase on the next page.' : 'To erase everything, open Family wall on a phone signed in as the owner, then Lock and reset. The code under Setup opens it.')],
@@ -438,6 +458,8 @@ export function createWall(host, api, mode = 'wall') {
     else if (d.act === 'reset') { if (d.sure) { S = structuredClone(DEFAULTS); filter = new Set(); change(); } else { d.sure = 1; t.textContent = 'Tap again to reset'; } }
     else if (d.act === 'allcams') { const c = cams(); if (c.length === 1) openCam(c[0].id); else { overlay = { type: 'all' }; drawOverlay(); $('shut')?.focus({ preventScroll: true }); } }
     else if (t.id === 'gear') openSet();
+    else if (d.music) tell(api.music(d.music.split(','), d.play === '1'));
+    else if (d.vol) tell(api.volume(d.vol.split(','), d.up === '1'));
     else if (d.dev) tell(api.toggle(d.dev));
     else if (d.who) { filter.has(d.who) ? filter.delete(d.who) : filter.add(d.who); draw(); }
     else if (d.day) { overlay = { type: 'day', day: +d.day }; drawOverlay(); }
@@ -456,7 +478,8 @@ export function createWall(host, api, mode = 'wall') {
       S.custom = { ...S.custom, [k]: part === 'x' ? v : fromHsl(H, s, l) }; return change();
     }
     const { in: k, p } = e.target.dataset, v = e.target.value; if (!k) return; wake(); if (p) S.people = { ...S.people, [p]: { ...S.people[p], [k]: v } }; else S[k] = k === 'title' ? v : +v; change(); };
-  root.addEventListener('click', onClick); root.addEventListener('input', onInput);
+  const onError = e => { if (e.target.matches?.('.art img')) e.target.remove(); };           // a cover that cannot load leaves the music note
+  root.addEventListener('click', onClick); root.addEventListener('input', onInput); root.addEventListener('error', onError, true);
   root.addEventListener('focusout', () => setTimeout(() => { if (gone) return; if (held) owed = true; else mode === 'wall' ? sheet() : phone(); }));
   root.addEventListener('pointerdown', down); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
 
@@ -469,7 +492,7 @@ export function createWall(host, api, mode = 'wall') {
     /* Hand over fresh data. Settings from elsewhere are ignored while a change here is still being saved. */
     update(data, settings, isLocked) { D = { ...EMPTY, ...data }; if (settings && !saving) S = tidy(settings); locked = !!isLocked; if (job === 'restart') { if (!D.online) away = true; else if (away) { job = ''; away = false; } } if (scene) alarm(); draw(); },
     openSettings: () => openSet(),
-    destroy() { gone = true; ro.disconnect(); clearInterval(timer); clearTimeout(idle); clearTimeout(fullTimer); clearTimeout(supTimer); scene?.stop(); root.removeEventListener('click', onClick); root.removeEventListener('input', onInput); clearTimeout(held); root.removeEventListener('pointerdown', down); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); },
+    destroy() { gone = true; ro.disconnect(); clearInterval(timer); clearTimeout(idle); clearTimeout(fullTimer); clearTimeout(supTimer); scene?.stop(); root.removeEventListener('click', onClick); root.removeEventListener('input', onInput); root.removeEventListener('error', onError, true); clearTimeout(held); root.removeEventListener('pointerdown', down); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); },
   };
 }
 export { COND };

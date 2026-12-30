@@ -5,6 +5,7 @@ import { createWall } from './wall.js';
 import { createSetup } from './setup.js';
 import { qrSvg } from './qr.js';
 import { readUpdate } from './update.js';
+import { findHomePods, nextVolume } from './music.js';
 import { supportBar, loginBar } from './support.js';
 import { CSS } from './styles.js';
 
@@ -21,7 +22,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 class FamilyWallPanel extends HTMLElement {
   constructor() {
     super();
-    this.events = []; this.forecast = []; this.pics = {}; this.asked = {}; this.taps = {}; this.server = null; this.sig = '';
+    this.events = []; this.forecast = []; this.pics = {}; this.asked = {}; this.taps = {}; this.volumes = {}; this.server = null; this.sig = '';
   }
   get hass() { return this._hass; }
   get setup() { return this.server.setup; }
@@ -31,7 +32,7 @@ class FamilyWallPanel extends HTMLElement {
     this.alive = false; this.running = false; this.sig = ''; this.mode = '';
     if (this.back) this._hass.connection.removeEventListener('ready', this.back);
     for (const k of Object.keys(this.links || {})) this.unfollow(k);
-    clearTimeout(this.again);
+    clearTimeout(this.again); clearTimeout(this.settle);
     clearInterval(this.timer); clearInterval(this.watching); clearTimeout(this.pending); this.pending = 0; this.ro?.disconnect(); this.wall?.destroy(); this.page?.destroy(); this.wall = this.page = null; this.server = null;
   }
 
@@ -149,6 +150,9 @@ class FamilyWallPanel extends HTMLElement {
       save: settings => this._hass.callWS({ type: 'family_wall/save', settings }),
       toggle: id => call('homeassistant', 'toggle', { entity_id: id }),
       allOff: ids => ids.length ? call('homeassistant', 'turn_off', { entity_id: ids }) : null,
+      // The HomePod card. ids: every speaker that plays this song.
+      music: (ids, play) => call('media_player', play ? 'media_play' : 'media_pause', { entity_id: ids }),
+      volume: (ids, up) => this.changeVolume(ids, up),
       checkPin: pin => this._hass.callWS({ type: 'family_wall/pin', action: 'check', pin }),
       setPin: pin => this._hass.callWS(pin ? { type: 'family_wall/pin', action: 'set', pin } : { type: 'family_wall/pin', action: 'clear' }),
       // Opening a camera: take a new picture where the brand allows it
@@ -167,6 +171,22 @@ class FamilyWallPanel extends HTMLElement {
       // While a plugged-in local camera is open full size, fetch a picture every second
       watch: id => { clearInterval(this.watching); this.watched = id; if (id && !this.sleepy(id)) this.watching = setInterval(() => this.picture(id), 1000); },
     };
+  }
+
+  /* ---------- HomePods ----------
+     A HomePod takes a moment to report its new volume. Until then the wall shows the volume it asked
+     for, so quick taps add up. volumes holds that as {level, until}. */
+  homePods() {
+    return findHomePods(this._hass).map(p => { const v = this.volumes[p.id]; return { ...p, volume: v && Date.now() < v.until ? v.level : p.volume, art: p.art && this._hass.hassUrl(p.art) }; });
+  }
+  async changeVolume(ids, up) {
+    const jobs = this.homePods().filter(p => ids.includes(p.id) && p.canVolume).map(p => {
+      if (p.volume == null) return this._hass.callService('media_player', up ? 'volume_up' : 'volume_down', { entity_id: p.id });   // it has not said how loud it is
+      const level = nextVolume(p.volume, up); this.volumes[p.id] = { level, until: Date.now() + 3000 };
+      return this._hass.callService('media_player', 'volume_set', { entity_id: p.id, volume_level: level / 100 });
+    });
+    this.push(); clearTimeout(this.settle); this.settle = setTimeout(() => this.push(), 3100);   // then show what the speaker says
+    try { await Promise.all(jobs); } catch (e) { for (const id of ids) delete this.volumes[id]; this.push(); throw e; }
   }
 
   /* ---------- Calendars ---------- */
@@ -252,7 +272,7 @@ class FamilyWallPanel extends HTMLElement {
       season: this.server.season || null, mph: a?.wind_speed == null ? null : Math.round(mph),
       calOk: !this.tries, alertsOk: this.server.alerts_ok, online: h.connected, south: h.config.latitude < 0,
       people: this.setup.calendars.map((id, i) => ({ id, name: st[id]?.attributes.friendly_name || id.split('.')[1], color: COLORS[i % COLORS.length] })),
-      events: this.events, cams,
+      events: this.events, cams, pods: this.homePods(),
       rooms: Object.entries(rooms).sort(([a], [b]) => (a === 'Other') - (b === 'Other') || a.localeCompare(b)).map(([name, items]) => ({ name, items: items.sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true })) })),
     };
     const sig = JSON.stringify([data, this.server.settings, this.server.locked, Math.floor(Date.now() / 300000)]);
