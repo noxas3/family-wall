@@ -8,6 +8,8 @@
      bars    [{e: event, from, to: first and last day number, lane: line number,
                before, after: true when it began earlier or goes on later than the wall shows}]
      lanes   for each day, how many lines to leave free for bars */
+import { HomeDate as Date } from './zone.js';   // dates and times in the home's time zone
+
 export function spanBars(days, maxLanes = 4) {
   const seen = new Map();                  // event -> its first and last day on the wall
   days.forEach((d, i) => d.list.forEach(e => { const s = seen.get(e); if (s) s.to = i; else seen.set(e, { e, from: i, to: i }); }));

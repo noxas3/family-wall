@@ -58,7 +58,7 @@ from .support import HOURS, Support, SupportError
 _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "family_wall"
-VERSION = "0.10.2"  # Keep the same as manifest.json. The tests check this.
+VERSION = "0.11.0"  # Keep the same as manifest.json. The tests check this.
 NWS_URL = "https://api.weather.gov/alerts/active"
 POINT_URL = "https://api.weather.gov/points"  # Names the town nearest to the home
 ALERT_EVERY = timedelta(seconds=60)
@@ -79,6 +79,8 @@ SETUP_SCHEMA = vol.Schema(
         vol.Optional("calendars", default=[]): [cv.entity_id],
         vol.Optional("weather", default=None): vol.Any(None, cv.entity_id),
         vol.Optional("alerts", default=True): bool,
+        # Such as "America/Chicago". Left out while the wall follows Home Assistant's time zone.
+        vol.Optional("time_zone"): cv.string,
         # The non-admin login used by the wall. It gets the full-screen view.
         vol.Optional("wall_user", default=None): vol.Any(None, cv.string),
         # Lights, outlets and cameras switched on or off in the setup page

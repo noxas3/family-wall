@@ -28,7 +28,8 @@ Home Assistant looks for new versions of Family Wall about every two days. **Che
 looks right away. Updates also appear under Settings in Home Assistant.
 
 **To go back to an older version:** open Family Wall in the Marketplace, choose to download it
-again, and pick the version.
+again, and pick the version. Before going back to a version older than 0.11.0, set Setup > Time zone to
+**Same as Home Assistant**, because older versions cannot read that choice.
 
 If you tried version 0.1, delete the `family_wall:` lines from configuration.yaml first.
 
@@ -67,9 +68,10 @@ through:
 2. **Cameras:** pick a brand and sign in. See the list below.
 3. **Lights:** switch on what should appear, and pick a room for each.
 4. **Weather:** choose the forecast and storm alerts, and check that the town shown is right.
-5. **Wall login:** create the wall's own user.
-6. **Support (optional):** create a login for the installer. See Support access below.
-7. **Finish.** The wall screen starts by itself.
+5. **Time zone:** starts on Home Assistant's. Pick another if the clock on the wall is wrong.
+6. **Wall login:** create the wall's own user.
+7. **Support (optional):** create a login for the installer. See Support access below.
+8. **Finish.** The wall screen starts by itself.
 
 To change anything later, open **Family wall** as the owner. **Setup** is at the top and lists every
 step with what is chosen now. Tap one to change it, then **Done**. Nothing else is erased.

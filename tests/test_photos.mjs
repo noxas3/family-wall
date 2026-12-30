@@ -1,10 +1,8 @@
 /* Checks the order of the slideshow and the event shown under its clock. Run: node tests/test_photos.mjs */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 
 // Load the file as a module without needing any setup
-const code = readFileSync(new URL('../custom_components/family_wall/frontend/photos.js', import.meta.url));
-const { createOrder, nextEvent } = await import('data:text/javascript;base64,' + code.toString('base64'));
+const { createOrder, nextEvent } = await import('../custom_components/family_wall/frontend/photos.js');
 
 // Every photo is shown once before any comes back, and never twice in a row
 const ids = ['a', 'b', 'c', 'd', 'e'];

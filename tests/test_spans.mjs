@@ -1,10 +1,8 @@
 /* Checks how events over several days become bars. Run: node tests/test_spans.mjs */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 
 // Load the file as a module without needing any setup
-const code = readFileSync(new URL('../custom_components/family_wall/frontend/spans.js', import.meta.url));
-const { spanBars } = await import('data:text/javascript;base64,' + code.toString('base64'));
+const { spanBars } = await import('../custom_components/family_wall/frontend/spans.js');
 
 /* A week that starts on day 10 of the month. Times are (day, hour). */
 const at = (d, h = 0) => new Date(2027, 5, d, h);

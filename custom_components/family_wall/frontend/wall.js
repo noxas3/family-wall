@@ -18,6 +18,7 @@
                openSetup(step) for the owner, with setupSteps() giving [{step, name, text}] to list,
                or setupHint (text) for everyone else
      data      see EMPTY below for the shape */
+import { HomeDate as Date } from './zone.js';   // dates and times in the home's time zone
 import { qrSvg } from './qr.js';
 import { CSS } from './styles.js';
 import { COND, createScene } from './scene.js';
@@ -116,7 +117,7 @@ const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 
 const md = (m, ...days) => d => d.getMonth() === m - 1 && days.includes(d.getDate());
 const easter = d => { const y = d.getFullYear(), a = y % 19, b = y / 100 | 0, c = y % 100, e = (19 * a + b - (b >> 2) - ((b - ((b + 8) / 25 | 0) + 1) / 3 | 0) + 15) % 30, f = (32 + 2 * (b % 4) + 2 * (c >> 2) - e - c % 4) % 7, g = e + f - 7 * ((a + 11 * e + 22 * f) / 451 | 0) + 114; return d.getMonth() + 1 === (g / 31 | 0) && d.getDate() === g % 31 + 1; };
 /* Reads a date in another calendar, which browsers have built in */
-const calendars = {}, inCalendar = (name, month, day) => d => { try { const f = calendars[name] ||= new Intl.DateTimeFormat('en-u-ca-' + name, { month: name === 'hebrew' ? 'long' : 'numeric', day: 'numeric' }), p = Object.fromEntries(f.formatToParts(d).map(x => [x.type, x.value])); return f.resolvedOptions().calendar === name && p.month === month && p.day === day; } catch (e) { return false; } };
+const calendars = {}, inCalendar = (name, month, day) => d => { try { const f = calendars[name] ||= new Intl.DateTimeFormat('en-u-ca-' + name, { timeZone: 'UTC', month: name === 'hebrew' ? 'long' : 'numeric', day: 'numeric' }), p = Object.fromEntries(f.formatToParts(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), 12)).map(x => [x.type, x.value])); return f.resolvedOptions().calendar === name && p.month === month && p.day === day; } catch (e) { return false; } };
 /* Lunar New Year, 2026 to 2040, as month and day. Browsers can be a day off, so these are listed. */
 const LUNAR = [217, 206, 126, 213, 203, 123, 211, 131, 219, 208, 128, 215, 204, 124, 212];
 const kislev25 = inCalendar('hebrew', 'Kislev', '25');
