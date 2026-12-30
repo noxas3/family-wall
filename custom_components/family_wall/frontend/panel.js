@@ -104,8 +104,9 @@ class FamilyWallPanel extends HTMLElement {
   /* Which version is running, and what the Marketplace offers */
   updateInfo() { return readUpdate(this._hass, this.server.version); }
   saveSetup(setup) { this.server = { ...this.server, setup }; return this._hass.callWS({ type: 'family_wall/setup', setup }); }
-  /* The slideshow's album. action: connect (with a link), check or forget */
+  /* The slideshow's album. action: connect (with a link), check, forget, or one of the google ones in __init__.py */
   photos() { return this.server.photos; }
+  canGoogle() { return !!this.server.google; }
   albumDo(action, link) { return this._hass.callWS({ type: 'family_wall/photos', action, ...(link && { link }) }); }
   factoryReset() { return this._hass.callWS({ type: 'family_wall/factory_reset' }); }
   closeSetup() { this.setupOpen = false; this.layout(); }

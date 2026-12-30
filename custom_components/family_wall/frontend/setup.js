@@ -22,6 +22,7 @@ label.t{display:grid;gap:4px;font-weight:600}label.t small{font-weight:400;color
 .bad,.good{border-radius:12px;padding:10px 14px;font-weight:600}.bad{background:light-dark(#fde4e1,#4a1f1b)}.good{background:light-dark(#dff2e6,#173d28)}
 .list .item{border-top:1px solid var(--pl)}.item select{width:auto;max-width:100%;margin:0 0 10px}
 .nav{display:flex;gap:10px;margin-top:28px}.nav .go{margin-left:auto}
+.code{font-size:32px;font-weight:700;letter-spacing:.08em;user-select:all}#setup .box .code{color:inherit}
 .danger{background:#b3261e;color:#fff;border-color:#b3261e;margin-top:20px}
 .b[disabled]{opacity:.55;cursor:default}`;
 
@@ -72,6 +73,32 @@ export function createSetup(host, p) {
   };
   const placeHtml = () => { const k = h().config, spot = `${Number(k.latitude).toFixed(2)}, ${Number(k.longitude).toFixed(2)}`;
     return `<p>${!place ? 'Looking up the nearest town…' : place.town ? `This home is near <b>${esc(place.town)}</b>. Weather and storm alerts are for that area.` : place.covered === false ? `The National Weather Service does not cover this home's location (${spot}), so storm alerts will not work. If the home is in the United States, the location is wrong.` : `This home's location is ${spot}. The town name could not be looked up.`} <a href="/config/general" data-go>Change location</a></p>`; };
+  /* Signing in to Google Photos. The password is only entered on Google's own page. goog holds what Home
+     Assistant last said: login (the sign-in going on now) and albums (where to change the albums later). */
+  let goog = {}, asking = false;
+  const googleOn = () => ['code', 'albums'].includes(goog.login?.state);
+  const googleBox = connected => { const l = goog.login, open = (url, text) => `<a class="b linkb" href="${esc(url)}" target="_blank" rel="noopener">${text}</a>`, stop = '<button class="b" data-google="google_stop">Cancel</button>';
+    if (l?.state === 'code') return `<div class="box"><h3>Sign in with Google</h3><ol><li>Open Google's page on this device, or go to <b>${esc(l.url.replace(/^https:\/\/(www\.)?/, ''))}</b> on another one.</li><li>Enter this code there and sign in.</li><li>Come back to this page.</li></ol><p class="code" aria-label="Code">${esc(l.code)}</p><div class="row">${open(l.url, "Open Google's page")}${stop}</div><p role="status">Waiting for you to sign in…</p></div>`;
+    if (l?.state === 'albums') return `<div class="box"><h3>Choose the albums</h3><p>You are signed in. Now choose which albums this wall may show, then come back to this page. Everyone who can see the wall will see these photos.</p><div class="row">${open(l.url, 'Choose albums at Google')}${stop}</div><p role="status">Waiting for you to choose…</p></div>`;
+    return `<div class="box"><h3>${connected ? 'Use another Google account' : 'Connect Google Photos'}</h3><p>Sign in on Google's own page and choose the albums there. Family Wall only sees those albums, and new photos in them appear by themselves.</p>${l?.state === 'failed' ? `<p class="bad">${esc(l.problem)}</p>` : ''}<div class="row"><button class="b go" data-google="google"${busy === 'google' ? ' disabled' : ''}>${busy === 'google' ? 'Asking Google…' : 'Sign in with Google'}</button></div></div>`; };
+  /* Ask how the sign-in is going, every few seconds while this step is open */
+  const watchGoogle = async () => {
+    if (asking || !p.canGoogle()) return; asking = true;
+    while (!gone && step === 'pics') {
+      const before = JSON.stringify(goog);
+      try { goog = await p.albumDo('google_status'); } catch (e) { if (!googleOn()) goog = {}; /* offline for a moment: ask again */ }
+      if (goog.login?.state === 'done') { good = 'Connected. The photos are on their way to the wall.'; bad = ''; await p.albumDo('google_stop').catch(() => {}); goog = {}; draw(); continue; }   // once more, for the address where albums are changed
+      if (JSON.stringify(goog) !== before && step === 'pics') draw();
+      if (!googleOn()) break;
+      await wait(3000);
+    }
+    asking = false;
+  };
+  const googleDo = async what => {
+    if (busy) return; busy = 'google'; bad = good = ''; draw();
+    try { goog = { ...goog, login: (await p.albumDo(what)).login }; } catch (e) { goog = { ...goog, login: null }; bad = e?.code === 'not_connected' ? e.message : 'That did not work. Check the connection to Home Assistant and try again.'; }
+    busy = ''; draw(); watchGoogle();
+  };
   const PAGE = {
     cal: () => { const c = ids(['calendar']); return `<h2>Whose calendars should show?</h2><p>Connect each Apple account once. Shared calendars come along with it.</p>
       ${c.length ? `<div class="list">${c.map(i => sw('cal', i, S().calendars.includes(i))).join('')}</div>` : ''}
@@ -94,10 +121,11 @@ export function createSetup(host, p) {
       ${c.length ? `<label class="t">Forecast<select class="in" id="f-weather" data-weather><option value="">None</option>${c.map(i => `<option value="${esc(i)}"${S().weather === i ? ' selected' : ''}>${esc(name(i))}</option>`).join('')}</select></label>` : '<p>No forecast is connected. In Home Assistant, add the Meteorologisk institutt (Met.no) integration.</p>'}
       <h3>Severe weather</h3><div class="list"><button role="switch" aria-checked="${S().alerts}" data-alerts><span>Show National Weather Service alerts <small>United States only</small></span></button></div>
       <h3>Is this the right home?</h3>${placeHtml()}<p>This is not a warning system. Keep phone alerts and a weather radio.</p>`; },
-    /* Optional: the photo slideshow. The link is sent once and never shown again, because it opens the album. */
-    pics: () => { const a = p.photos(), n = a?.ids.length; return `<h2>Photo slideshow</h2><p>This is optional. The wall can show the photos of an iCloud shared album, and fill the screen with them when nobody is using it.</p>
-      ${a ? `<div class="box"><h3>${esc(a.title || 'Album connected')}</h3><p>${n} ${n === 1 ? 'photo is' : 'photos are'} on the wall. ${a.problem ? '' : a.busy ? 'Getting more now.' : `New ones appear within about ${a.daily ? 'a day' : 'an hour'}. Change how often under Settings, then Photos.`}</p>${a.problem ? `<p class="bad">${esc(a.problem)}</p>` : ''}<div class="row"><button class="b" data-album="check"${a.busy ? ' disabled' : ''}>Look for new photos now</button><button class="b" data-album="forget">${sure ? 'Tap again to disconnect' : 'Disconnect'}</button></div><p>Disconnecting deletes the copies stored in this home. Nothing changes in iCloud.</p></div>` : ''}
-      <form data-album-new><h3>${a ? 'Use another album' : 'Connect an album'}</h3><ol><li>On an iPhone, open Photos and make a shared album just for the wall.</li><li>In the album's sharing options, choose Anyone with the Link. Older iPhones call this Public Website.</li><li>Copy the link and paste it here.</li></ol>
+    /* Optional: the photo slideshow. An iCloud link is sent once and never shown again, because it opens the album. */
+    pics: () => { const a = p.photos(), n = a?.ids.length, google = a?.from === 'google', can = p.canGoogle(); return `<h2>Photo slideshow</h2><p>This is optional. The wall can show the photos of ${can ? 'Google Photos albums or an iCloud shared album' : 'an iCloud shared album'}, and fill the screen with them when nobody is using it.</p>
+      ${a ? `<div class="box"><h3>${esc(a.title || (google ? 'Google Photos' : 'Album connected'))}</h3><p>${n} ${n === 1 ? 'photo is' : 'photos are'} on the wall. ${a.problem ? '' : a.busy ? 'Getting more now.' : `New ones appear within about ${a.daily ? 'a day' : 'an hour'}. Change how often under Settings, then Photos.`}</p>${a.problem ? `<p class="bad">${esc(a.problem)}</p>` : ''}<div class="row"><button class="b" data-album="check"${a.busy ? ' disabled' : ''}>Look for new photos now</button>${google && goog.albums ? `<a class="b linkb" href="${esc(goog.albums)}" target="_blank" rel="noopener">Choose albums at Google</a>` : ''}<button class="b" data-album="forget">${sure ? 'Tap again to disconnect' : 'Disconnect'}</button></div><p>Disconnecting deletes the copies stored in this home${google ? ' and signs this wall out of Google Photos. Your photos stay in Google' : '. Nothing changes in iCloud'}.</p></div>` : ''}
+      ${can ? googleBox(google) : ''}
+      <form data-album-new><h3>${a && !google ? 'Use another iCloud album' : 'Connect an iCloud album'}</h3><ol><li>On an iPhone, open Photos and make a shared album just for the wall.</li><li>In the album's sharing options, choose Anyone with the Link. Older iPhones call this Public Website.</li><li>Copy the link and paste it here.</li></ol>
       ${field('Album link', 'link', 'url', 'required autocomplete="off" autocapitalize="none" placeholder="https://photos.icloud.com/shared/album/…"')}<p><b>Anyone who gets this link can see the album</b>, so only put photos in it that you would not mind a stranger seeing. Videos are left out, and the wall shows the newest 300 photos.</p>${send('album', 'Connect album')}</form>`; },
     wall: () => `<h2>The wall's own login</h2><p>The wall signs in as its own user, so nobody can change Home Assistant from it.</p>
       ${users === null ? '<p>Loading…</p>' : `${wallUsers().length ? `<label class="t">Login for the wall<select class="in" id="f-user" data-user><option value="">Not chosen</option>${wallUsers().map(u => `<option value="${esc(u.id)}"${S().wall_user === u.id ? ' selected' : ''}>${esc(u.name)}</option>`).join('')}</select></label>` : ''}
@@ -116,7 +144,7 @@ export function createSetup(host, p) {
     drop = new Set(accounts.filter(a => (S().accounts || []).includes(a.entry_id)).map(a => a.entry_id)); draw();   // accounts connected some other way start switched off
   };
   PAGE.reset = () => `<h2>Factory reset</h2><p>Use this to hand the wall to another family, or to start over. It cannot be undone.</p>
-    <h3>This erases</h3><ul><li>Which calendars, cameras, lights and weather to show</li><li>Colors, names, layout and the settings PIN</li><li>The slideshow’s photos in this home. The album in iCloud stays.</li></ul>
+    <h3>This erases</h3><ul><li>Which calendars, cameras, lights and weather to show</li><li>Colors, names, layout and the settings PIN</li><li>The slideshow’s photos in this home. The albums in iCloud or Google stay.</li></ul>
     <h3>Accounts and lists to remove</h3>${accounts === null ? '<p>Loading…</p>' : accounts.length ? `<div class="list">${accounts.map(a => `<button role="switch" aria-checked="${drop.has(a.entry_id)}" data-account="${esc(a.entry_id)}"><span>${esc(a.title)} <small>${esc(a.domain === 'caldav' ? 'Calendar' : a.domain === 'local_todo' ? 'To-do list, with everything on it' : CAMERA_BRANDS[a.domain]?.name || a.domain)}</small></span></button>`).join('')}</div><p>These are removed from all of Home Assistant, not only the wall. Accounts connected outside this setup start switched off.</p>` : '<p>No accounts or to-do lists are connected.</p>'}
     <h3>This stays</h3><ul><li>Home Assistant, its lights, rooms and automations</li><li>The wall’s login, so the screen starts again after the next setup</li><li>The support login, switched off</li></ul>
     <button class="b danger" data-erase ${busy || accounts === null ? 'disabled' : ''}>${busy === 'reset' ? 'Erasing…' : sure ? 'Tap again to erase' : 'Erase and start over'}</button>`;
@@ -143,7 +171,7 @@ export function createSetup(host, p) {
   };
   const go = s => { step = s; sure = false; bad = good = ''; if (link.busy) link.clear(); else link.cancel(); users = accounts = null; draw(); host.scrollTop = 0; load(); };
   /* Fetch what a step needs, whether it was reached with Next or opened directly from settings */
-  const load = () => { if (step === 'wall' || step === 'sup') loadUsers(); if (step === 'wx' || step === 'end') loadPlace(); if (step === 'reset') loadAccounts(); };
+  const load = () => { if (step === 'wall' || step === 'sup') loadUsers(); if (step === 'wx' || step === 'end') loadPlace(); if (step === 'reset') loadAccounts(); if (step === 'pics') watchGoogle(); };
   const loadUsers = async () => { try { users = (await h().callWS({ type: 'config/auth/list' })).filter(u => !u.system_generated && !u.is_owner); } catch (e) { users = []; bad = 'Could not read the list of logins.'; } draw(); };
 
   /* Makes a to-do list that lives in Home Assistant, and switches it on for the wall */
@@ -179,6 +207,7 @@ export function createSetup(host, p) {
     else if (d.cal) save({ calendars: on ? [...S().calendars, d.cal] : S().calendars.filter(x => x !== d.cal) });
     else if (d.dev) choose(d.dev, on);
     else if (d.album) albumDo(d.album);
+    else if (d.google) googleDo(d.google);
     else if ('alerts' in d) save({ alerts: on });
     else if ('supportNone' in d) p.saveSupportLogin(null).then(() => { good = 'That login is switched off for good. You can delete it in Home Assistant under Settings, then People.'; bad = ''; draw(); }).catch(() => { bad = 'That was not saved. Try again.'; draw(); });
     else if ('finish' in d) p.saveSetup({ ...S(), done: true }).then(() => p.closeSetup()).catch(() => { bad = 'That was not saved. Try again.'; draw(); });
@@ -232,7 +261,7 @@ export function createSetup(host, p) {
   let seen = '';
   return {
     /* Redraw when lights, cameras or calendars come or go, but not while someone is typing or picking */
-    refresh() { const now = JSON.stringify([ids(['calendar', 'camera', 'light', 'switch', 'fan', 'input_boolean', 'weather', 'todo']).map(i => name(i) + areaOf(i)), Object.keys(h().areas), S(), p.support(), p.photos()]); if (now === seen) return; seen = now; if (!busy && !link.busy && !root.activeElement?.matches('input,select')) draw(); },
+    refresh() { const now = JSON.stringify([ids(['calendar', 'camera', 'light', 'switch', 'fan', 'input_boolean', 'weather', 'todo']).map(i => name(i) + areaOf(i)), Object.keys(h().areas), S(), p.support(), p.photos(), p.canGoogle()]); if (now === seen) return; seen = now; if (!busy && !link.busy && !root.activeElement?.matches('input,select')) draw(); },
     destroy() { gone = true; link.cancel(); on.forEach(([k, f]) => root.removeEventListener(k, f)); },
   };
 }

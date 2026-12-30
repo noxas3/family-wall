@@ -56,7 +56,7 @@ class Apple:
         self.asked.append(url)
         return self._post(url, json, params)
 
-    def get(self, url, allow_redirects=True):
+    def get(self, url, allow_redirects=True, headers=None):
         assert not allow_redirects
         self.asked.append(url)
         return self._get(url)

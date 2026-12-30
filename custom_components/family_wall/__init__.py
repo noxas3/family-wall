@@ -10,10 +10,12 @@ What this file does:
      the trees and grass on the wall match the season outside. See season.py.
   5. Switches the installer's own login on and off, when the household says so. See support.py.
   6. Notices new logins, and keeps those made during support access off. See logins.py.
-  7. Keeps small copies of the photos in an iCloud shared album, for the slideshow. See photos.py.
+  7. Keeps small copies of the photos in an iCloud shared album or in Google Photos albums,
+     for the slideshow. See photos.py and google_photos.py.
 
 Apple and Blink passwords never come through this file. The setup page hands them
-straight to Home Assistant's own CalDAV and Blink integrations.
+straight to Home Assistant's own CalDAV and Blink integrations. Google passwords are only
+ever entered on Google's own page.
 """
 
 from __future__ import annotations
@@ -50,6 +52,8 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .alerts import parse_alerts
+from .google_app import read_app
+from .google_photos import Google, Login
 from .logins import HELD, OFF, LoginError, Logins
 from .photos import PhotoError, Photos
 from .season import plants
@@ -128,7 +132,12 @@ class Wall:
             lambda: self.settings.get("photoCheck") == "day",  # Chosen in Settings > Photos
         )
 
+        self.google_login: Login | None = None  # A sign-in that is going on in setup
+
     async def load(self) -> None:
+        app = await self.hass.async_add_executor_job(read_app, Path(self.hass.config.config_dir))
+        if app:
+            self.photos.reader = Google(lambda: async_get_clientsession(self.hass), app)
         saved = await self.store.async_load() or {}
         self.setup = SETUP_SCHEMA(saved.get("setup") or {})
         self.settings = saved.get("settings") or {}
@@ -150,7 +159,7 @@ class Wall:
         )
 
     def snapshot(self) -> dict[str, Any]:
-        """What each open screen needs to know. Never includes the PIN or the album link."""
+        """What each open screen needs to know. Never includes the PIN, the album link or a sign-in key."""
         return {
             "setup": self.setup,
             "settings": self.settings,
@@ -161,6 +170,7 @@ class Wall:
             "support": self.support.view(),
             "logins": self.logins.view(),
             "photos": self.photos.view(),
+            "google": self.photos.reader is not None,  # Is signing in to Google Photos possible yet?
             "version": VERSION,  # Lets an open screen notice an update and reload itself
             "alerts_ok": not self.alerts_on
             or time.monotonic() - self.last_good < ALERT_STALE,
@@ -169,6 +179,28 @@ class Wall:
     async def check_photos(self, _now: Any = None) -> None:
         """Look for new photos in the shared album, if the chosen hour or day has passed."""
         await self.photos.check()
+
+    async def start_google(self) -> None:
+        """Begin a new Google sign-in. Raises PhotoError if Google says no."""
+        if not self.photos.reader:
+            raise PhotoError("Google Photos is not available yet.")
+        self.stop_google()
+        login = Login(self.photos.reader, self._google_done)
+        await login.start()
+        self.google_login = login
+        self.hass.async_create_background_task(login.run(), "family_wall_google")
+
+    @callback
+    def stop_google(self) -> None:
+        """Give up on a sign-in that is going on. It notices within a few seconds."""
+        if self.google_login:
+            self.google_login.stopped = True
+            self.google_login = None
+
+    async def _google_done(self, saved: dict[str, Any]) -> None:
+        """Someone signed in and chose albums, so fetch their photos."""
+        await self.photos.use_google(saved)
+        self.hass.async_create_background_task(self.check_photos(), "family_wall_photos")
 
     @callback
     def watch_kiosk(self) -> None:
@@ -402,6 +434,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Stop the wall and take it out of the menu."""
     wall: Wall = hass.data[DOMAIN]
     wall.stop()
+    wall.stop_google()
     if wall.waking:
         wall.waking.cancel()
     frontend.async_remove_panel(hass, PANEL)
@@ -412,6 +445,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Forget the setup and choices when the owner deletes Family Wall."""
+    if wall := hass.data.get(DOMAIN):
+        await wall.photos.forget()  # Also signs out of Google Photos
     await Store(hass, 1, DOMAIN).async_remove()
     await Store(hass, 1, f"{DOMAIN}_temps").async_remove()
     await hass.async_add_executor_job(
@@ -528,6 +563,7 @@ async def ws_reset(hass, connection, msg) -> None:
     wall: Wall = hass.data[DOMAIN]
     await wall.logins.check(wall.support.until is not None)
     await wall.support.stop()
+    wall.stop_google()
     await wall.photos.forget()  # The next family must never see these
     async with wall.pin_lock:
         wall.setup = SETUP_SCHEMA({"wall_user": wall.setup["wall_user"]})
@@ -709,16 +745,37 @@ class PhotoView(HomeAssistantView):
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "family_wall/photos",
-        vol.Required("action"): vol.In(["connect", "check", "forget"]),
+        vol.Required("action"): vol.In(["connect", "check", "forget", "google", "google_status", "google_stop"]),
         vol.Optional("link"): vol.All(cv.string, vol.Length(max=300)),
     }
 )
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_photos(hass, connection, msg) -> None:
-    """Choose the shared album for the slideshow, look for new photos now, or stop using it."""
+    """Choose the album for the slideshow, look for new photos now, or stop using it.
+
+    google starts a sign-in, google_status says how it is going and google_stop gives up on it.
+    """
     wall: Wall = hass.data[DOMAIN]
     count = None
+    if msg["action"].startswith("google"):
+        try:
+            if msg["action"] == "google":
+                await wall.start_google()
+            elif msg["action"] == "google_stop":
+                wall.stop_google()
+            login = wall.google_login.view() if wall.google_login else None
+            # Where to change the albums later. Only asked for when nobody is signing in.
+            albums = ""
+            if not login and msg["action"] == "google_status" and wall.photos.google and wall.photos.reader:
+                albums = (await wall.photos.reader.device(wall.photos.google)).get("settingsUri") or ""
+        except PhotoError as err:
+            connection.send_error(msg["id"], "not_connected", str(err))
+            return
+        connection.send_result(msg["id"], {"login": login, "albums": albums})
+        return
+    if msg["action"] in ("forget", "connect"):
+        wall.stop_google()  # The owner chose something else
     if msg["action"] == "forget":
         await wall.photos.forget()
     else:
