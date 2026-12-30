@@ -9,6 +9,13 @@
 - Choose how soon the photos fill the screen and how often they change in Settings > Photos.
 - Anyone who has an album's link can see that album, so use one with only photos you would share.
 
+## 0.9.0
+
+- **To-do lists:** a card on the wall with a list for each person or the whole family. Tap a to-do to
+  tick it off, and tap it again to bring it back. Finished ones stay until midnight under See all.
+- Add to-dos from a phone, in Family wall or in the Home Assistant app.
+- The card is hidden until a list is made or switched on in Setup, under To-do.
+
 ## 0.8.0
 
 - **Now playing:** if a HomePod is added to Home Assistant, a card on the wall shows the song, the

@@ -67,7 +67,7 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;touch-actio
 #wall .dev.on{background:var(--ac);color:var(--ai);box-shadow:none}.dev.on i{color:inherit}
 #wall #off{margin-top:auto;height:58px;border-radius:14px;background:var(--ik);color:var(--cd);font-size:21px;font-weight:700;text-align:center}
 #wall #cams.bar{height:68px}#cams.bar .allc{display:flex;align-items:center;justify-content:center;gap:12px;font-size:22px}#cams.bar svg{width:30px;height:30px}
-#cams{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;height:212px}
+#row{grid-column:1/-1;display:flex;gap:18px}#cams{flex:1;min-width:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;height:212px}
 #wall .cam{position:relative;border-radius:22px;overflow:hidden;padding:0}
 .cam svg{position:absolute;inset:0;width:100%;height:100%}
 .cam span{position:absolute;left:14px;bottom:12px;background:rgba(5,20,24,.78);color:#fff;font-size:20px;font-weight:600;padding:5px 14px;border-radius:99px}
@@ -87,7 +87,7 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;touch-actio
 #wall .keysm button{flex:none;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;box-shadow:inset 0 0 0 2px var(--ln)}#wall .keysm .go{background:var(--ac);color:var(--ai);box-shadow:none;margin-right:auto}.keysm svg{width:26px;height:26px}
 .nohome #play{grid-template-columns:repeat(auto-fit,minmax(480px,1fr));max-height:120px;padding:12px 16px}.nohome .song{grid-template-columns:72px minmax(0,1fr) auto}.nohome .song+.song{border:0;padding:0}.nohome .keysm{grid-column:auto}.nohome .keysm output{min-width:64px}
 /* The photo card, and photos over the whole screen. Photos fade in over the last one. */
-#wall #pics{position:relative;flex:none;height:200px;border-radius:22px;overflow:hidden;background:var(--cd);padding:0;color:var(--mu)}#side.solo #pics{flex:1;min-height:0}
+#wall #pics{position:relative;flex:0 1 200px;min-height:110px;width:100%;border-radius:22px;overflow:hidden;background:var(--cd);padding:0;color:var(--mu)}#side.solo #pics{flex:1}#wall #row #pics{flex:none;width:300px;height:212px}
 #pics span{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:16px;font-size:20px;font-weight:600}
 .frames{position:absolute;inset:0}.frames img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity 1.2s}.frames img.lit{opacity:1}.frames img.whole{object-fit:contain;background:#0a0f11}
 #wall #show{position:absolute;inset:0;z-index:3;width:100%;padding:0;background:#0a0f11;color:#fff}
@@ -95,6 +95,23 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;touch-actio
 #show b{font-size:130px;line-height:1;font-weight:700;letter-spacing:-.04em;font-variant-numeric:tabular-nums}#show small{font-size:40px;letter-spacing:0;margin-left:10px}
 #show .info span{font-size:34px;font-weight:600}#show .info i{font-style:normal;font-size:30px;font-weight:500;display:flex;align-items:center;gap:14px;margin-top:8px;max-width:100%}#show .info i:empty{display:none}
 #show em{flex:none;width:20px;height:20px;border-radius:50%;background:var(--c);box-shadow:0 0 0 2px #fff}#wall.sup #show{top:var(--bar)}
+/* The to-do card. It shares the column with the lights: each takes what it needs, and scrolls when both are long. */
+#side.both #home{flex:0 1 auto;min-height:168px;max-height:50%}#side.both #play{max-height:174px}#wall.sup #side.both #home{min-height:130px}
+#todo{flex:1 1 0;min-height:190px;background:var(--cd);border-radius:22px;padding:14px 16px 0;display:flex;flex-direction:column;overflow:hidden}#wall.sup #todo{min-height:130px}
+#wall .tdh{flex:none;display:flex;align-items:center;min-height:44px;margin-bottom:4px;font-size:24px;font-weight:700;letter-spacing:-.01em}.tdh span{margin-left:auto;font-size:17px;font-weight:600;letter-spacing:0;color:var(--mu)}
+.tds{flex:1;min-height:0;overflow:auto;scrollbar-width:none;padding-bottom:12px}
+.tds section+section{margin-top:10px}
+section>h3{display:flex;align-items:center;gap:8px;margin:0 0 4px;font-size:calc(19px*var(--z,1));line-height:1.2;font-weight:600}section>h3::before{content:"";flex:none;width:16px;height:16px;border-radius:50%;background:var(--c)}section>h3 span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}section>h3 b{margin-left:auto;font-weight:600;font-variant-numeric:tabular-nums;color:var(--mu)}
+.td{display:flex;align-items:center;gap:12px;width:100%;min-height:calc(50px*var(--z,1));padding:5px 0;border:0;background:none;text-align:left;font-size:calc(19px*var(--z,1));line-height:1.15;font-weight:500}
+.td:disabled{cursor:default}.td i{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:9px;box-shadow:inset 0 0 0 3px var(--c);color:#fff}.td.done i{background:var(--c)}.td i svg{width:22px;height:22px}
+.td span{overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}.td.done span{text-decoration:line-through;opacity:.6}
+.td small{display:block;font-size:.84em}.td small,section>p{color:var(--mu,var(--pm))}.td small.late{font-weight:700;color:inherit}#wall section>p{margin:0;padding:6px 0 6px 24px;font-size:calc(18px*var(--z))}
+/* Every list side by side, opened from the card */
+#live .sheet.todos{width:1440px;height:760px;max-height:760px;display:flex;flex-direction:column}#wall.sup2 #live .sheet.todos{height:690px}
+.todos .cols{flex:1;min-height:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(320px,1fr);grid-template-rows:minmax(0,1fr);gap:32px;overflow:auto hidden}.cols>div{overflow:auto;scrollbar-width:none}
+.todos section>h3{position:sticky;top:0;background:var(--cd);font-size:calc(26px*var(--z));padding-bottom:8px}.todos .td{font-size:calc(24px*var(--z));min-height:calc(64px*var(--z))}.todos .td i{width:38px;height:38px}.todos .td i svg{width:28px;height:28px}.todos>.empty{margin:14px 0 0}
+/* The same lists on a phone, with a box to add to them */
+.tdp{padding:6px 0 18px}.tdp+.tdp{border-top:2px solid var(--pl);padding-top:16px}.tdp section>p{margin:4px 0}.tdp form{display:flex;gap:8px;margin-top:8px}.tdp form .b{flex:none}#phone .bad{border-radius:12px;padding:10px 14px;font-weight:600;background:light-dark(#fde4e1,#4a1f1b)}
 #rooms{flex:1;min-height:0;overflow:auto;margin-bottom:10px}#rooms h3:first-child{margin-top:0}
 /* Settings sheet on the wall. It covers the calendar but leaves the scene in view, so changes show live. */
 #set{position:absolute;inset:24px;z-index:2;background:var(--cd);color:var(--ik);border-radius:22px;display:grid;grid-template-columns:270px minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;overflow:hidden;--pg:var(--cd);--pi:var(--ik);--pm:var(--mu);--pl:var(--ln);--pa:var(--ac);--pt:var(--ai)}
