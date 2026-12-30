@@ -187,6 +187,23 @@ under **Settings > Devices & services**, as **Apple TV**. An Apple TV alone does
 - Sound that an Apple TV plays through a HomePod belongs to the Apple TV, so it may not show.
 - To switch the card off or leave out a HomePod: Settings > Devices, on the wall or a phone.
 
+## To-do lists
+
+The to-do card is optional and stays hidden until a list is switched on. Signed in as the owner on a
+phone: Family wall > Setup > To-do lists. Make a list for each person, or one for the whole family.
+A list with the same name as someone on the calendar gets that person's color.
+
+- **To tick something off:** tap it on the wall. Tap it again to bring it back. It leaves the card
+  after a few seconds, stays under **See all** until midnight, and is never deleted from the list.
+- **To add something:** on a phone, open Family wall and choose **To-do**, or open **To-do lists** in
+  the Home Assistant app. That is also where to-dos are deleted, reordered or given a due date.
+- To-do lists from other services in Home Assistant, such as Todoist, can be switched on here too.
+- Anyone at the wall can tick things off, with or without a settings PIN.
+- A to-do does not repeat by itself. An automation in Home Assistant can add one every day or week.
+- To change a list's name on the wall or its color, or to hide it: Settings > Devices.
+- Factory reset deletes the lists made here, with everything on them, unless they are switched off
+  in its list.
+
 ## Start the wall screen
 
 Install the HAOSKiosk add-on. Enter the wall login, and set the dashboard to `family-wall`.
