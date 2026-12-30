@@ -28,7 +28,7 @@ label.t{display:grid;gap:4px;font-weight:600}label.t small{font-weight:400;color
 /* p is the panel: it supplies hass, the saved setup, and close() */
 export function createSetup(host, p) {
   const root = host.shadowRoot || host.attachShadow({ mode: 'open' });
-  root.innerHTML = `<style>${CSS}${STYLE}</style><div id="setup"><h1>Set up your family wall</h1><div id="steps" role="group" aria-label="Setup steps"></div><div id="page"></div></div>`;
+  root.innerHTML = `<style>${CSS}${STYLE}</style><div id="setup"><h1></h1><div id="steps" role="group" aria-label="Setup steps"></div><div id="page"></div></div>`;
   const $ = i => root.getElementById(i);
   let step = p.setupStart || 'cal', accounts = null, drop = new Set(), sure = false, busy = '', bad = '', good = '', users = null, find = '', gone = false, told = '';
   const h = () => p.hass, S = () => p.setup;
@@ -96,7 +96,7 @@ export function createSetup(host, p) {
     sup: () => { const s = p.support() || {}, mine = users?.find(u => u.id === s.user); return `<h2>A login for support</h2><p>This is optional. It lets the person who installed the wall sign in and fix things, but only when someone at home allows it under Settings, then Support.</p>
       ${s.mine ? '<p>You are signed in as support, so only the owner can change this.</p>' : `${users === null ? '<p>Loading…</p>' : s.user ? `<div class="box"><h3>${esc(mine?.name || 'Support login')}</h3><p>${s.until ? 'Access is on right now.' : 'Access is off, so this login does not work until someone at home allows it.'}</p><button class="b" data-support-none>Stop using this login</button></div>` : `<form data-new-user="support"><h3>Create the support login</h3>${field('User name', 'username', 'text', 'required value="support" autocomplete="off" autocapitalize="none"')}${field('Password', 'password', 'password', 'required minlength="12" autocomplete="new-password"')}<p>At least 12 characters, and a different one for every home. Support needs it to sign in.</p>${send('user', 'Create login')}</form>`}
       <div class="box"><h3>Who has the owner login?</h3><p>The switch only controls the support login. Home Assistant does not let the owner login be switched off, so it should belong to the homeowner and nobody else.</p></div>`}`; },
-    end: () => { const n = i => i.length, cams = ids(['camera']).filter(p.isShown), devs = ids(['light', 'switch', 'fan', 'input_boolean']).filter(p.isShown), row = (t, v, s) => `<div class="list"><button data-step="${s}"><span>${t} <small>${v}</small></span></button></div>`; return `<h2>${S().done ? 'Everything is saved' : 'Ready to go'}</h2><p>You can come back and change any of this from Family Wall settings.</p>
+    end: () => { const n = i => i.length, cams = ids(['camera']).filter(p.isShown), devs = ids(['light', 'switch', 'fan', 'input_boolean']).filter(p.isShown), row = (t, v, s) => `<div class="list"><button data-step="${s}"><span>${t} <small>${v}</small></span></button></div>`; return `<h2>${S().done ? 'Everything is saved' : 'Ready to go'}</h2><p>You can come back and change any of this under Family wall, then Setup.</p>
       <ul>${[[`${n(S().calendars)} calendars`, n(S().calendars)], [`${n(cams)} cameras`, 1], [`${n(devs)} lights and outlets`, 1], [S().weather ? 'Weather forecast on' : 'No weather forecast', 1], [S().wall_user ? 'Wall login chosen' : 'No wall login yet. The wall needs one to run by itself.', 1]].map(x => `<li>${esc(x[0])}</li>`).join('')}</ul>${placeHtml()}${n(S().calendars) ? '' : '<p class="bad">Choose at least one calendar first.</p>'}<h3>Starting over?</h3><button class="b" data-step="reset">Factory reset…</button>`; },
   };
   /* ---------- Factory reset ---------- */
@@ -123,14 +123,17 @@ export function createSetup(host, p) {
     if (gone) return; const m = link.message, tab = { caldav: 'cal' }[link.brand] || 'cam', showBad = bad || (step === tab ? m.bad : ''), showGood = good || (step === tab || step === 'cam' && !link.brand ? m.good : '');
     // Keep anything half-typed, except when a form was just sent
     const keep = Object.fromEntries([...root.querySelectorAll('#page input:not([type=checkbox])')].filter(i => i.id && !i.dataset.clear && i.value).map(i => [i.id, i.value])), at = root.activeElement?.id, i = STEPS.findIndex(s => s[0] === step);
+    root.querySelector('h1').textContent = S().done ? 'Change your setup' : 'Set up your family wall';
     $('steps').innerHTML = STEPS.map(([k, t]) => `<button data-step="${k}" class="${done[k]() ? 'ok' : ''}" ${k === step ? 'aria-current="step"' : ''}>${t}</button>`).join('');
-    $('page').innerHTML = `${PAGE[step]()}${showBad ? `<p class="bad" role="alert">${esc(showBad)}</p>` : ''}${showGood ? `<p class="good" role="status">${esc(showGood)}</p>` : ''}<div class="nav">${step === 'reset' ? '<button class="b" data-step="end">Cancel</button>' : i ? '<button class="b" data-move="-1">Back</button>' : S().done ? '<button class="b" data-close>Close</button>' : ''}${step === 'reset' ? '' : step === 'end' ? `<button class="b go" data-finish ${S().calendars.length ? '' : 'disabled'}>${S().done ? 'Done' : 'Finish setup'}</button>` : '<button class="b go" data-move="1">Next</button>'}</div>`;
+    $('page').innerHTML = `${PAGE[step]()}${showBad ? `<p class="bad" role="alert">${esc(showBad)}</p>` : ''}${showGood ? `<p class="good" role="status">${esc(showGood)}</p>` : ''}<div class="nav">${step === 'reset' ? '<button class="b" data-step="end">Cancel</button>' : i ? '<button class="b" data-move="-1">Back</button>' : ''}${step === 'reset' ? '' : step === 'end' ? `<button class="b go" data-finish ${S().calendars.length ? '' : 'disabled'}>${S().done ? 'Done' : 'Finish setup'}</button>` : S().done ? '<button class="b" data-move="1">Next</button><button class="b go" data-close>Done</button>' : '<button class="b go" data-move="1">Next</button>'}</div>`;   // once setup is finished, every step can be closed
     for (const [k, v] of Object.entries(keep)) { const el = $(k); if (el && !el.dataset.find) el.value = v; }
     if (at) $(at)?.focus({ preventScroll: true });
     if ((showBad || showGood) && (showBad + showGood) !== told) root.querySelector('#page .bad[role], #page .good')?.scrollIntoView({ block: 'center' });
     told = showBad + showGood;
   };
-  const go = s => { step = s; sure = false; bad = good = ''; if (link.busy) link.clear(); else link.cancel(); draw(); host.scrollTop = 0; if (s === 'wall' || s === 'sup') { users = null; draw(); loadUsers(); } if (s === 'wx' || s === 'end') loadPlace(); if (s === 'reset') { accounts = null; loadAccounts(); } };
+  const go = s => { step = s; sure = false; bad = good = ''; if (link.busy) link.clear(); else link.cancel(); users = accounts = null; draw(); host.scrollTop = 0; load(); };
+  /* Fetch what a step needs, whether it was reached with Next or opened directly from settings */
+  const load = () => { if (step === 'wall' || step === 'sup') loadUsers(); if (step === 'wx' || step === 'end') loadPlace(); if (step === 'reset') loadAccounts(); };
   const loadUsers = async () => { try { users = (await h().callWS({ type: 'config/auth/list' })).filter(u => !u.system_generated && !u.is_owner); } catch (e) { users = []; bad = 'Could not read the list of logins.'; } draw(); };
 
   /* ---------- Taps, choices and forms ---------- */
@@ -181,7 +184,7 @@ export function createSetup(host, p) {
     }
   };
   const on = [['click', onClick], ['change', onChange], ['input', onInput], ['submit', onSubmit]]; on.forEach(([k, f]) => root.addEventListener(k, f));
-  draw(); if (step === 'reset') loadAccounts(); if (step === 'sup') loadUsers();   // opened straight at that page
+  draw(); load();
   let seen = '';
   return {
     /* Redraw when lights, cameras or calendars come or go, but not while someone is typing or picking */

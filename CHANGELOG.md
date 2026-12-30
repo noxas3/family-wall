@@ -1,5 +1,13 @@
 # What changed
 
+## 0.7.0
+
+- **Real moon:** the moon at night shows tonight's actual phase, from a thin crescent to full.
+- **Events over several days** are now one bar across the days, such as a trip or a school break. A
+  flat edge means the event began earlier or goes on past the days shown.
+- **Change your setup:** Family wall > Setup now lists every step with what is chosen, for the owner.
+  Tap calendars, cameras, lights, weather or a login to change only that, then Done.
+
 ## 0.6.0
 
 - **Support access:** choose Settings > Support on the wall to let your installer sign in for an hour,

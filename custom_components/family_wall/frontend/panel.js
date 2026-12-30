@@ -121,7 +121,20 @@ class FamilyWallPanel extends HTMLElement {
     const call = (...a) => this._hass.callService(...a), admin = this._hass.user?.is_admin;
     return {
       openSetup: admin ? start => { this.setupStart = start; this.setupOpen = true; this.layout(); } : undefined,
-      setupHint: 'To add a calendar, camera or light, open Family wall on a phone signed in as the owner.',
+      // What is chosen in each setup step now, for the owner's list on the Setup page
+      setupSteps: admin ? () => {
+        const su = this.setup, items = this.labeled(), name = id => this._hass.states[id]?.attributes.friendly_name || id;
+        const count = (list, one, many) => list.length ? `${list.length} ${list.length === 1 ? one : many}` : 'None chosen';
+        return [
+          { step: 'cal', name: 'Calendars', text: su.calendars.map(name).join(', ') || 'None chosen' },
+          { step: 'cam', name: 'Cameras', text: count(items.filter(x => x.dom === 'camera'), 'camera', 'cameras') },
+          { step: 'dev', name: 'Lights, outlets and rooms', text: count(items.filter(x => x.dom !== 'camera'), 'light or outlet', 'lights and outlets') },
+          { step: 'wx', name: 'Weather and storm alerts', text: `${su.weather ? name(su.weather) : 'No forecast'}, alerts ${su.alerts ? 'on' : 'off'}` },
+          { step: 'wall', name: 'Wall login', text: su.wall_user ? 'Chosen' : 'Not chosen' },
+          { step: 'sup', name: 'Support login', text: this.server.support?.user ? 'Chosen' : 'Not chosen' },
+        ];
+      } : undefined,
+      setupHint: 'To change the calendars, cameras, lights, weather or wall login, open Family wall on a phone signed in as the owner. Setup is at the top.',
       phoneLink: () => this.server.phone_link,
       // Updates come from GitHub through Home Assistant's Marketplace. Owner only.
       update: admin ? {
@@ -237,7 +250,7 @@ class FamilyWallPanel extends HTMLElement {
       update: h.user?.is_admin ? this.updateInfo() : null,
       support: this.support(), logins: this.server.logins || [], owner: !!h.user?.is_owner,
       season: this.server.season || null, mph: a?.wind_speed == null ? null : Math.round(mph),
-      calOk: !this.tries, alertsOk: this.server.alerts_ok, online: h.connected,
+      calOk: !this.tries, alertsOk: this.server.alerts_ok, online: h.connected, south: h.config.latitude < 0,
       people: this.setup.calendars.map((id, i) => ({ id, name: st[id]?.attributes.friendly_name || id.split('.')[1], color: COLORS[i % COLORS.length] })),
       events: this.events, cams,
       rooms: Object.entries(rooms).sort(([a], [b]) => (a === 'Other') - (b === 'Other') || a.localeCompare(b)).map(([name, items]) => ({ name, items: items.sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true })) })),

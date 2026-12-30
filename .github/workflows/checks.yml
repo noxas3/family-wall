@@ -29,6 +29,8 @@ jobs:
       - run: python3 tests/test_logins.py
       - run: python3 tests/test_release.py
       - run: node tests/test_update.mjs
+      - run: node tests/test_moon.mjs
+      - run: node tests/test_spans.mjs
 
   hassfest:
     name: Home Assistant's own check
