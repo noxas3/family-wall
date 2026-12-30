@@ -12,11 +12,14 @@
                update {check(), install(), restart()} for the owner,
                support(hours) lets support in, or keeps them out with 0,
                login(id, keep) keeps a new login or switches it off, for the owner,
-               openSetup() for the owner, or setupHint (text) for everyone else
+               openSetup(step) for the owner, with setupSteps() giving [{step, name, text}] to list,
+               or setupHint (text) for everyone else
      data      see EMPTY below for the shape */
 import { qrSvg } from './qr.js';
 import { CSS } from './styles.js';
 import { COND, createScene } from './scene.js';
+import { moonPhase } from './moon.js';
+import { spanBars, lateNight } from './spans.js';
 import { supportBar, supportPage, loginBar, loginList } from './support.js';
 
 export const EMPTY = {
@@ -24,7 +27,7 @@ export const EMPTY = {
   cond: 'partly', phase: 'day',          // which scene to draw, and day / sunset / night
   wx: null,                              // {t, text, hi, lo, days:[{ic, hi, lo, label}]}
   alert: null,                           // {id, title, sub, scene}
-  alertsOk: true, online: true,
+  alertsOk: true, online: true, south: false,   // south: the home is below the equator
   people: [],                            // one per calendar: {id, name, color}
   events: [],                            // {p: person id, start: Date, end: Date, all: true/false, title}
   rooms: [],                             // {name, items:[{id, name, icon:'bulb'|'plug', on, ok}]}
@@ -182,7 +185,7 @@ export function createWall(host, api, mode = 'wall') {
 
   /* ---------- The animated weather ---------- */
   const scene = mode === 'wall' ? createScene({ canvas: $('sky'), wall: $('wall'), clock: $('clock'), flash: $('flash') },
-    () => ({ cond: takeover || D.cond, phase: D.phase, fx: S.fx, scene: holiday() || S.scene, candles: candles(), mph: D.mph, season: S.seasons && !holiday() ? D.season : null, paused: !$('sleep').hidden || (!full && !!overlay) })) : null;
+    () => ({ cond: takeover || D.cond, phase: D.phase, fx: S.fx, scene: holiday() || S.scene, candles: candles(), moon: moonPhase(new Date()), south: D.south, mph: D.mph, season: S.seasons && !holiday() ? D.season : null, paused: !$('sleep').hidden || (!full && !!overlay) })) : null;
   const grow = on => { clearTimeout(fullTimer); if (!scene || (full === on && !takeover)) return; if (!on) takeover = null; full = on; $('wall').classList.toggle('full', on); $('grow').setAttribute('aria-label', on ? 'Back to calendar' : 'Show weather full screen'); scene.refresh(); scene.size(on ? 1600 : 410); };
   const alarm = () => {                    // a new severe alert takes over the screen for nine seconds
     const a = D.alert;
@@ -204,7 +207,12 @@ export function createWall(host, api, mode = 'wall') {
   const dayEvents = d => { const a = addDays(d, 0), b = addDays(d, 1); return D.events.filter(e => !filter.has(e.p) && e.start < b && (e.end > a || (+e.end === +e.start && e.start >= a))).sort((x, y) => y.all - x.all || x.start - y.start); };
 
   /* ---------- Draw the wall ---------- */
-  const evHtml = (e, d, ps) => `<div class="ev${!e.all && e.end < new Date() ? ' past' : ''}" style="--c:${esc(ps.find(p => p.id === e.p)?.color || '#446')}"><small>${e.all ? 'All day' : e.start < addDays(d, 0) ? 'Continues' : at(e.start)}</small>${esc(e.title)}</div>`;
+  /* cut adds a flat edge where an event goes on past the days shown: ' cutl', ' cutr' or both */
+  const evLook = (e, ps, cut) => `${!e.all && e.end < new Date() ? ' past' : ''}${cut}" style="--c:${esc(ps.find(p => p.id === e.p)?.color || '#446')}`;
+  const cuts = (before, after) => (before ? ' cutl' : '') + (after ? ' cutr' : '');
+  const evHtml = (e, d, ps, cut = '') => `<div class="ev${evLook(e, ps, cut)}"><small>${e.all ? 'All day' : e.start < addDays(d, 0) ? 'Continues' : at(e.start)}</small>${esc(e.title)}</div>`;
+  /* An event over several days: one bar across all of them. Taps go through to the day underneath. */
+  const barHtml = (b, ps) => `<div class="bar${evLook(b.e, ps, cuts(b.before, b.after))};grid-column:${b.from + 1}/${b.to + 2};grid-row:${b.lane + 1}">${b.e.all || b.before ? '' : `<small>${at(b.e.start)}</small> `}${esc(b.e.title)}</div>`;
   const camHtml = (c, big) => `<button class="cam" data-cam="${esc(c.id)}" aria-label="Open ${esc(c.name)} camera">${c.src ? `<img src="${esc(c.src)}" alt="">` : c.art || '<div class="none">No picture yet</div>'}<span>${esc(c.name)}${c.when ? `<small>${ago(c.when)}</small>` : ''}</span></button>`;
   const drawWall = () => {
     const w = $('wall'), pn = S.panels, now = new Date();
@@ -224,8 +232,15 @@ export function createWall(host, api, mode = 'wall') {
     put($('legend'), ps.map(p => `<button class="who${filter.has(p.id) ? ' off' : ''}" data-who="${esc(p.id)}" aria-pressed="${!filter.has(p.id)}" style="--c:${esc(p.color)}"><span>${esc(p.name)}</span></button>`).join(''));
     box.className = n === 7 ? '' : 'agenda';
     box.style.gridTemplateColumns = n === 7 ? 'minmax(0,1.35fr) repeat(6,minmax(0,1fr))' : 'repeat(2,minmax(0,1fr))';
-    put(box, Array.from({ length: n }, (_, i) => { const d = addDays(now, i), all = dayEvents(d), left = all.filter(e => e.all || e.end >= now), over = all.filter(e => !left.includes(e)), ev = [...over.slice(0, Math.max(0, 14 - left.length)), ...left.slice(0, 14)].sort((a, b) => all.indexOf(a) - all.indexOf(b));      // what is still to come goes first
-      return `<button class="day${i ? '' : ' today'}" data-day="${i}"><h3>${i ? d.toLocaleDateString('en-US', { weekday: n === 7 ? 'short' : 'long' }) : 'Today'}<b>${d.getDate()}</b></h3>${ev.map(e => evHtml(e, d, ps)).join('')}<div class="more" data-extra="${all.length - ev.length}" hidden></div></button>`; }).join(''));
+    // Events over several days are bars across the top. Everything else goes inside its own day.
+    const days = Array.from({ length: n }, (_, i) => { const d = addDays(now, i); return { d, start: addDays(d, 0), end: addDays(d, 1), list: dayEvents(d) }; });
+    const { bars, lanes } = spanBars(days), inBar = new Set(bars.map(b => b.e));
+    put(box, days.map(({ d, start, end, list }, i) => {
+      const all = list.filter(e => !inBar.has(e)), left = all.filter(e => e.all || e.end >= now), over = all.filter(e => !left.includes(e));
+      const ev = [...over.slice(0, Math.max(0, 14 - left.length)), ...left.slice(0, 14)].sort((a, b) => all.indexOf(a) - all.indexOf(b));      // what is still to come goes first
+      const cut = e => lateNight(e) ? '' : cuts(!i && e.start < start, i === n - 1 && e.end > end);
+      return `<button class="day${i ? '' : ' today'}" data-day="${i}" style="grid-area:1/${i + 1}"><h3>${i ? d.toLocaleDateString('en-US', { weekday: n === 7 ? 'short' : 'long' }) : 'Today'}<b>${d.getDate()}</b></h3>${lanes[i] ? `<div class="lanes" style="--k:${lanes[i]}"></div>` : ''}${ev.map(e => evHtml(e, d, ps, cut(e))).join('')}<div class="more" data-extra="${all.length - ev.length}" hidden></div></button>`;
+    }).join('') + (bars.length ? `<div class="spans">${bars.map(b => barHtml(b, ps)).join('')}</div>` : ''));
     // Lights and outlets
     const rooms = D.rooms.map(r => ({ ...r, items: r.items.filter(d => shown(d.id)) })).filter(r => r.items.length), y = $('rooms')?.scrollTop || 0;
     const lights = pn.home && rooms.length > 0;      // with no lights to show, the calendar gets the space
@@ -244,7 +259,7 @@ export function createWall(host, api, mode = 'wall') {
     drawOverlay(); sheet();
   };
   /* Show as many events as really fit in each day. Events that are over go first, then the latest ones. */
-  const fitDays = box => { for (const day of box.children) {
+  const fitDays = box => { for (const day of box.querySelectorAll('.day')) {
     const ev = [...day.querySelectorAll('.ev')], more = day.querySelector('.more'), past = ev.filter(x => x.classList.contains('past')), extra = +more.dataset.extra; let out = extra;
     for (const x of ev) x.hidden = false; more.hidden = !extra;
     const over = () => day.scrollHeight > day.clientHeight + 1, say = () => { more.hidden = !out; more.textContent = out > extra + past.length || extra ? `+${out} more` : `+${out} earlier`; }; say();
@@ -292,14 +307,17 @@ export function createWall(host, api, mode = 'wall') {
   const PAGES = {
     look: ['Appearance', () => grp('Holiday themes', `<div class="list">${sw('data-bool="holidays"', S.holidays, 'Use holiday themes')}</div>${S.holidays ? `<button class="b" data-act="hols" aria-expanded="${pickHols}">${pickHols ? 'Hide the list' : 'Choose holidays'}</button>${pickHols ? `<div class="list">${Object.entries(HOLIDAYS).map(([k, x]) => sw(`data-hol="${k}"`, !S.holOff.includes(k), x.n)).join('')}</div>` : ''}` : ''}`, holiday() ? `The ${HOLIDAYS[holiday()].n} theme is showing. Your own colors and scene come back when it is over, or when you switch this off.` : 'Each holiday brings its own colors and scene for the day. The weather still shows.') + grp('Colors', `<div class="row">${Object.entries(LOOKS).map(([k, v]) => { if (k === 'custom') v = ['Custom', S.custom?.bg || '#8a2b52', S.custom?.ac || '#6ea8ff']; return `<button class="b sw" data-set="look" data-v="${k}" aria-pressed="${S.look === k}" style="--a:${v[1]};--z2:${v[2]}">${v[0]}</button>`; }).join('')}</div>`) + custom() + grp('Scene', seg('scene', OPT.scene)) + grp('Seasons', `<div class="list">${sw('data-bool="seasons"', S.seasons, 'Follow the seasons')}</div>`, plantsNow()) + grp('Text size', seg('text', OPT.text)) + grp('Clock', seg('clock', OPT.clock)) + grp('Clock and weather side', seg('side', OPT.side))],
     cal: ['Calendar', () => grp('Title', `<input class="in" id="in-title" data-in="title" aria-label="Calendar title" maxlength="28" value="${esc(S.title)}">`) + grp('Show', seg('view', OPT.view)) + grp('People', people().map((p, i) => `<div class="per"><input type="color" id="in-c${i}" data-in="c" data-p="${esc(p.id)}" aria-label="Color for ${esc(p.name)}" value="${esc(p.color)}"><input class="in" id="in-n${i}" data-in="n" data-p="${esc(p.id)}" aria-label="Name of person ${i + 1}" maxlength="12" value="${esc(p.name)}"></div>`).join(''), 'Events are added and changed in Apple Calendar as usual.')],
-    home: ['Devices', () => { const f = favs().map(c => c.id); return grp('Panels', `<div class="list">${Object.entries(PANELS).map(([k, t]) => sw(`data-panel="${k}"`, S.panels[k], t)).join('')}</div>`) + (D.cams.length ? grp('Cameras on the main screen', seg('camView', OPT.camView), 'Button only shows a Show cameras button. Tap it to see them all.') : '') + (D.rooms.length ? grp('Lights and outlets on the wall', `<div class="list">${D.rooms.map(r => r.items.map(d => sw(`data-hide="${esc(d.id)}"`, shown(d.id), d.name, r.name)).join('')).join('')}</div>`, 'Hiding something here only removes its button. It still works.') + grp('Rooms', api.openSetup ? '<button class="b" data-act="rooms">Change rooms</button>' : '', api.openSetup ? 'Pick a room under each light, or add a new room.' : 'To move a light to another room, open Family wall on a phone signed in as the owner, then Devices, then Change rooms. The code under Add or connect opens it.') : '') + (D.cams.length ? (S.camView === 'tiles' ? grp('Favorite cameras', `<div class="row">${cams().map(c => `<button class="b" data-fav="${esc(c.id)}" aria-pressed="${f.includes(c.id)}">${esc(c.name)}</button>`).join('')}</div>`, 'Up to three show under the calendar. The rest are under All cameras.') : '') + grp('Which cameras to include', `<div class="list">${D.cams.map(c => sw(`data-hide="${esc(c.id)}"`, shown(c.id), c.name)).join('')}</div>`, 'Hidden cameras keep working in their own app.') : ''); }],
+    home: ['Devices', () => { const f = favs().map(c => c.id); return grp('Panels', `<div class="list">${Object.entries(PANELS).map(([k, t]) => sw(`data-panel="${k}"`, S.panels[k], t)).join('')}</div>`) + (D.cams.length ? grp('Cameras on the main screen', seg('camView', OPT.camView), 'Button only shows a Show cameras button. Tap it to see them all.') : '') + (D.rooms.length ? grp('Lights and outlets on the wall', `<div class="list">${D.rooms.map(r => r.items.map(d => sw(`data-hide="${esc(d.id)}"`, shown(d.id), d.name, r.name)).join('')).join('')}</div>`, 'Hiding something here only removes its button. It still works.') + grp('Rooms', api.openSetup ? '<button class="b" data-act="rooms">Change rooms</button>' : '', api.openSetup ? 'Pick a room under each light, or add a new room.' : 'To move a light to another room, open Family wall on a phone signed in as the owner, then Devices, then Change rooms. The code under Setup opens it.') : '') + (D.cams.length ? (S.camView === 'tiles' ? grp('Favorite cameras', `<div class="row">${cams().map(c => `<button class="b" data-fav="${esc(c.id)}" aria-pressed="${f.includes(c.id)}">${esc(c.name)}</button>`).join('')}</div>`, 'Up to three show under the calendar. The rest are under All cameras.') : '') + grp('Which cameras to include', `<div class="list">${D.cams.map(c => sw(`data-hide="${esc(c.id)}"`, shown(c.id), c.name)).join('')}</div>`, 'Hidden cameras keep working in their own app.') : ''); }],
     wx: ['Weather', () => grp('Animation', seg('fx', OPT.fx), 'Calm slows the motion and removes lightning flashes.') + grp('Severe weather', `<div class="list">${sw('data-bool="takeover"', S.takeover, 'Fill the screen when an alert starts')}</div>`, 'Red alert boxes always show. Keep phone alerts and a weather radio too, because this screen can miss a warning.')],
     sleep: ['Sleep', () => grp('Night screen', `<div class="list">${sw('data-bool="sleep"', S.sleep, 'Dim the screen at night')}</div>`) + (S.sleep ? `<div class="per2">${hours('from', 'Dim at', 18, 23)}${hours('to', 'Brighten at', 4, 10)}</div>` : '') + grp('', '', 'Touch the screen at any time to wake it.')],
-    lock: ['Lock and reset', () => pad?.mode === 'new' ? padHtml() : grp('Settings PIN', `<div class="list">${sw('data-act="lock"', locked, 'Ask for a PIN on the wall')}</div>`, 'This keeps children and guests out of settings. Lights and the calendar still work without it.') + grp('Start over', '<button class="b" data-act="reset">Reset display settings</button>', 'Puts back the original look and layout. Calendars, lights and cameras stay connected.') + grp('Factory reset', api.openSetup ? '<button class="b" data-act="factory">Factory reset…</button>' : '', api.openSetup ? 'Erases the whole setup, for a new family or a fresh start. You choose what to erase on the next page.' : 'To erase everything, open Family wall on a phone signed in as the owner, then Lock and reset. The code under Add or connect opens it.')],
+    lock: ['Lock and reset', () => pad?.mode === 'new' ? padHtml() : grp('Settings PIN', `<div class="list">${sw('data-act="lock"', locked, 'Ask for a PIN on the wall')}</div>`, 'This keeps children and guests out of settings. Lights and the calendar still work without it.') + grp('Start over', '<button class="b" data-act="reset">Reset display settings</button>', 'Puts back the original look and layout. Calendars, lights and cameras stay connected.') + grp('Factory reset', api.openSetup ? '<button class="b" data-act="factory">Factory reset…</button>' : '', api.openSetup ? 'Erases the whole setup, for a new family or a fresh start. You choose what to erase on the next page.' : 'To erase everything, open Family wall on a phone signed in as the owner, then Lock and reset. The code under Setup opens it.')],
   };
   /* A code that opens Family Wall on a phone. Only useful on the wall itself. */
   const code = () => { const to = mode === 'wall' && api.phoneLink?.(); return to ? grp('Open on a phone', qrSvg(to, 'Code that opens Family Wall on a phone'), 'Scan it with a phone on the home Wi-Fi, then sign in to Home Assistant.') : ''; };
-  if (api.openSetup || api.setupHint) PAGES.setup = ['Add or connect', () => code() + grp('Calendars, cameras and lights', api.openSetup ? '<button class="b go" data-act="setup">Open setup</button>' : '', api.openSetup ? 'Connect a calendar account or cameras, or choose which lights and cameras to use.' : esc(api.setupHint))];
+  /* Setup. The owner sees every step with what is chosen now, and a tap opens that step. It comes first for them. */
+  const steps = () => `<div class="steps">${api.setupSteps().map(x => `<button data-setup-step="${esc(x.step)}"><span>${esc(x.name)}<small>${esc(x.text)}</small></span></button>`).join('')}</div>`;
+  if (api.openSetup) { const rest = { ...PAGES }; for (const k in PAGES) delete PAGES[k]; Object.assign(PAGES, { setup: ['Setup', () => grp('Change your setup', steps(), 'Tap one to change it. Nothing else is erased.') + code()] }, rest); }
+  else if (api.setupHint) PAGES.setup = ['Setup', () => code() + grp('Change your setup', '', esc(api.setupHint))];
   /* ---------- Updates, for the owner only ----------
      job is what was just tapped ('check', 'install' or 'restart') and note is how it went */
   let job = '', note = '', away = false;  // away: the restart has begun
@@ -412,6 +430,7 @@ export function createWall(host, api, mode = 'wall') {
     else if (d.act === 'padcancel') { if (pad?.mode === 'enter') closeSet(); else { pad = null; draw(); } }
     else if (d.act === 'lock') { if (locked) tell(api.setPin(null)); else { pad = { mode: 'new', digits: '' }; draw(); } }
     else if (d.act === 'hols') { pickHols = !pickHols; draw(); back('[data-act=hols]'); }
+    else if (d.setupStep) { if (open) closeSet(); api.openSetup(d.setupStep); }
     else if (d.act === 'setup' || d.act === 'factory' || d.act === 'rooms' || d.act === 'support') { if (open) closeSet(); api.openSetup({ factory: 'reset', rooms: 'dev', support: 'sup' }[d.act]); }
     else if (d.act?.startsWith('up')) doUpdate(d.act.slice(2));       // upcheck, upinstall, uprestart
     else if (d.act === 'close') closeSet();

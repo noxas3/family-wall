@@ -59,5 +59,5 @@ export function loginBar(logins, { owner, details, busy }) {
 export function loginList(logins, { owner, busy }) {
   if (!logins?.length) return '';
   const say = { new: 'Added to this home. It works now.', held: 'Made during support access. It is off until the owner approves it.', off: 'Switched off by the owner.' };
-  return `<div class="grp"><h3>New logins</h3>${logins.map(l => `<div class="newlogin"><p><b>${esc(l.name)}</b> ${say[l.state]}${l.admin ? ' It is an administrator, so it can change everything.' : ''}</p>${owner ? `<div class="row">${choices(l, busy ? ' disabled' : '', 'b')}</div>` : ''}</div>`).join('')}${owner ? '' : '<p>To decide, open Family wall on a phone signed in as the owner, then Support. The code under Add or connect opens it.</p>'}</div>`;
+  return `<div class="grp"><h3>New logins</h3>${logins.map(l => `<div class="newlogin"><p><b>${esc(l.name)}</b> ${say[l.state]}${l.admin ? ' It is an administrator, so it can change everything.' : ''}</p>${owner ? `<div class="row">${choices(l, busy ? ' disabled' : '', 'b')}</div>` : ''}</div>`).join('')}${owner ? '' : '<p>To decide, open Family wall on a phone signed in as the owner, then Support. The code under Setup opens it.</p>'}</div>`;
 }

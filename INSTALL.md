@@ -44,7 +44,7 @@ There is no separate Family Wall app or account. It is a page inside Home Assist
 4. Open the menu (the three lines at the top left) and tap **Family wall**.
 
 **Quicker way:** scan the QR code on the wall. It is on the "Almost ready" page before setup, and
-later under Settings > Add or connect. It opens a page with three choices: the app, the phone's
+later under Settings > Setup. It opens a page with three choices: the app, the phone's
 browser, or getting the app. The phone must be on the home Wi-Fi. If the code stops working, the
 Pi's address probably changed, so give the Pi a fixed address in the router.
 
@@ -71,7 +71,8 @@ through:
 6. **Support (optional):** create a login for the installer. See Support access below.
 7. **Finish.** The wall screen starts by itself.
 
-To change anything later: Family wall > Add or connect > Open setup.
+To change anything later, open **Family wall** as the owner. **Setup** is at the top and lists every
+step with what is chosen now. Tap one to change it, then **Done**. Nothing else is erased.
 
 ## Seasons
 

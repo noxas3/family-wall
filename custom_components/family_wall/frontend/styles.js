@@ -146,8 +146,23 @@ a[data-go]:not(.b){display:block;width:fit-content;padding:9px 0}
 #wall .day{display:block;width:100%;color:inherit;height:100%}
 .day{display:flex}#wall .day.today{background:color-mix(in srgb,var(--ac) 24%,var(--cd))}
 #wall .day{justify-content:flex-start;font-weight:400;text-align:left;align-self:stretch;display:flex;flex-direction:column}
-.ev.past{opacity:.55}.ev{flex:none}.more{white-space:nowrap;font-size:17px;font-weight:600;color:var(--mu);padding-left:6px}
+.ev.past,.bar.past{opacity:.55}.ev{flex:none}.more{white-space:nowrap;font-size:17px;font-weight:600;color:var(--mu);padding-left:6px}
 .empty{color:var(--mu);font-size:20px}
+/* ---------- Events over several days ----------
+   Every heading has the same height, so the bars line up under all of them. The bars lie over the
+   days in a grid with the same columns, and each day leaves empty lines (.lanes) where bars pass. */
+#days{--head:70px;--pad:8px;--side:6px;--bh:calc(21px*var(--z) + 14px)}#days.agenda{--head:74px;--pad:14px;--side:18px;--bh:calc(29px*var(--z) + 20px)}
+#days .day h3{height:var(--head);margin:0 0 8px;padding:7px 4px}#days .day.today h3{padding:7px 10px}
+.lanes{flex:none;height:calc(var(--k)*(var(--bh) + 7px))}
+.spans{grid-area:1/1/2/-1;z-index:1;pointer-events:none;display:grid;grid-template-columns:inherit;column-gap:inherit;row-gap:7px;grid-auto-rows:var(--bh);align-content:start;padding-top:calc(var(--pad) + var(--head) + 8px);overflow:hidden}
+.spans .bar{background:var(--c);color:#fff;border-radius:10px;margin:0 var(--side);padding:0 10px;font-size:calc(17px*var(--z));line-height:var(--bh);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.spans small{font-size:.88em;font-weight:500}.agenda .bar{font-size:calc(24px*var(--z));padding:0 18px}
+/* A flat edge that touches the side: it began earlier, or goes on later */
+#days .cutl{border-top-left-radius:0;border-bottom-left-radius:0;margin-left:0}#days .cutr{border-top-right-radius:0;border-bottom-right-radius:0;margin-right:0}
+#days .ev.cutl{margin-left:calc(-1*var(--side))}#days .ev.cutr{margin-right:calc(-1*var(--side))}
+/* The owner's list of setup steps */
+.steps button{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:8px 0;border:0;background:none;text-align:left;font-weight:600}#wall .steps button,.steps button{border-top:2px solid var(--pl)}.steps button:first-child{border-top:0!important}
+.steps button::after{content:"›";margin-left:auto;font-size:1.6em;line-height:1;color:var(--pm)}.steps small{display:block;font-weight:400;color:var(--pm);overflow-wrap:anywhere}#set .steps button{font-size:21px}#set .steps small{font-size:18px}
 .dev.gone{opacity:.45}#wall .dev{line-height:1.1}
 .cam img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#15272d}
 .cam .none{position:absolute;inset:0;display:grid;place-items:center;background:#15272d;color:#c5d6da;font-size:18px}

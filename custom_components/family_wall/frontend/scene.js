@@ -32,7 +32,8 @@ const LAND={
 
 /* Starts the animation on a canvas.
    el = {canvas, wall, clock, flash}. now_() returns {cond, phase, fx, scene, paused}, and if known
-   mph (real wind speed) and season (what the plants are doing, from season.py). */
+   mph (real wind speed), season (what the plants are doing, from season.py), moon (from moon.js)
+   and south (true below the equator, where the moon is seen the other way up). */
 export function createScene(el,now_){
 const cv=el.canvas,cx=cv.getContext('2d'),still=matchMedia('(prefers-reduced-motion:reduce)');
 /* Small color and random helpers */
@@ -59,7 +60,7 @@ const palette=()=>{
   const s1=mix(sky[0],st[0],Math.min(1,k)),s2=mix(sky[1],st[1],Math.min(1,k));
   const land=(h,f)=>mix(mix(h,s2,f),ph==='night'?'#0a121c':'#1e2a30',ph==='night'?.45:c.dark*.55);
   P={c,ph,s1,s2,a:land(v('--h1'),.25),b:land(v('--h2'),0),g:v('--gr'),ac:v('--ac'),light:lum(s1)>.52};
-  P.sc=now_().scene;P.y=now_().season||SUMMER;tints.clear();P.n=(LAND[P.sc]||[]).map((h,i)=>land(mix(h,v('--h2'),.14),i?0:.22));      // biome colors, with a hint of the chosen theme
+  P.sc=now_().scene;P.moon=now_().moon||{lit:1,waxing:true};P.south=!!now_().south;P.y=now_().season||SUMMER;tints.clear();P.n=(LAND[P.sc]||[]).map((h,i)=>land(mix(h,v('--h2'),.14),i?0:.22));      // biome colors, with a hint of the chosen theme
   // Soft cloud pictures, drawn once and reused
   const base=ph==='night'?mix('#3a4a5c','#10161e',c.dark):ph==='sunset'?mix('#ffd0b0','#3a3a48',Math.min(1,c.dark*1.150)):mix('#ffffff',c.green?'#36443c':'#36434e',c.dark);
   const mk=col=>{const o=document.createElement('canvas');o.width=260;o.height=170;const q=o.getContext('2d');
@@ -290,6 +291,18 @@ const funnel=t=>{const n=54,fx=W>900?W*.6:W*.64,y0=235,y1=585;
   const bx=fx+Math.sin(3.200+t*.7)*34;for(let i=0;i<34;i++){const a=t*(3+R[i]*3)+i,r=20+R[i+9]*85;cx.globalAlpha=.55;cx.fillStyle=i%2?'#5e6250':'#3a3f35';cx.beginPath();cx.arc(bx+Math.cos(a)*r,y1-6+Math.sin(a)*13-R[i+30]*46,5+R[i+50]*15,0,7);cx.fill()}cx.globalAlpha=1};
 const makeBolt=()=>{const b=[],go=(x,y,e,w)=>{const p=[[x,y]];while(y<e){y+=16+Math.random()*26;x+=(Math.random()-.5)*50;p.push([x,y]);if(w>3&&Math.random()<.24)go(x,y,y+90+Math.random()*90,w*.45)}b.push([p,w])};go(W*(.35+Math.random()*.5),180,560,5);return b};
 
+/* The moon as it really looks tonight: a dark disc, with only the sunlit part bright.
+   North of the equator a growing moon is lit on the right. South of it, on the left. */
+const moon=(x,y,r)=>{const{lit,waxing}=P.moon,side=waxing!==P.south?1:-1;
+  if(lit>.03){const G=cx.createRadialGradient(x,y,r*.8,x,y,r*3.400);G.addColorStop(0,'#dce6f2');G.addColorStop(1,'#dce6f200');cx.globalAlpha=.08+.45*lit;cx.fillStyle=G;cx.fillRect(x-r*4,y-r*4,r*8,r*8);cx.globalAlpha=1}   // a fuller moon glows more
+  cx.save();cx.translate(x,y);
+  cx.fillStyle=mix(mix(P.s1,P.s2,y/560),'#8fa3bb',.1);cx.beginPath();cx.arc(0,0,r,0,7);cx.fill();       // the part in shadow, faintly visible
+  // The lit part: half a circle on the bright side, closed by the curved edge of the shadow
+  cx.scale(side,1);cx.beginPath();cx.arc(0,0,r,-Math.PI/2,Math.PI/2);cx.ellipse(0,0,Math.abs(1-2*lit)*r,r,0,Math.PI/2,-Math.PI/2,lit<.5);cx.closePath();cx.scale(side,1);
+  cx.fillStyle='#dce6f2';cx.fill();cx.clip();
+  if(P.south)cx.rotate(Math.PI);cx.fillStyle='#b9c6d6';for(const[a,b,z]of[[-.3,-.2,.2],[.25,.3,.26],[.35,-.35,.13]]){cx.beginPath();cx.arc(a*r,b*r,z*r,0,7);cx.fill()}
+  cx.restore()};
+
 /* ---- One frame ---- */
 const paint=t=>{
   const{c,ph}=P,calm=now_().fx==='calm',gust=gustAt(t),big=W>900;
@@ -298,9 +311,9 @@ const paint=t=>{
   // Stars, then sun or moon
   if(ph==='night'&&c.cloud<.8)for(let i=0;i<(big?170:60);i++){cx.globalAlpha=.35+.6*Math.abs(Math.sin(t*(.4+R[i])+i));cx.fillStyle='#fff';cx.fillRect(R[i+200]*W,R[i+420]*440,2+R[i]*2,2+R[i]*2)}cx.globalAlpha=1;
   if(c.dark<.5){const sx=big?W*.68:W*.33,sy=ph==='sunset'?430:big?300:345,r=big?78:50;
-    if(ph!=='night'){cx.save();cx.translate(sx,sy);cx.rotate(t*.03);cx.fillStyle=ph==='sunset'?'#ffe0a0':'#fffbe2';cx.globalAlpha=.13*(1-c.dark*2)*(c.fog?.3:1);for(let i=0;i<12;i++){cx.rotate(.5236);cx.beginPath();cx.moveTo(-r*.3,0);cx.lineTo(-r*1.600,-r*9);cx.lineTo(r*1.600,-r*9);cx.lineTo(r*.3,0);cx.fill()}cx.restore()}
-    G=cx.createRadialGradient(sx,sy,r*.8,sx,sy,r*3.400);const q=ph==='night'?'#dce6f2':ph==='sunset'?'#ffd98a':'#fff7cf';G.addColorStop(0,q+'88');G.addColorStop(1,q+'00');cx.fillStyle=G;cx.fillRect(sx-r*4,sy-r*4,r*8,r*8);cx.fillStyle=q;cx.beginPath();cx.arc(sx,sy,r,0,7);cx.fill();
-    if(ph==='night'){cx.fillStyle='#b9c6d6';for(const[a,b,z]of[[-.3,-.2,.2],[.25,.3,.26],[.35,-.35,.13]]){cx.beginPath();cx.arc(sx+a*r,sy+b*r,z*r,0,7);cx.fill()}}}
+    if(ph==='night')moon(sx,sy,r);
+    else{cx.save();cx.translate(sx,sy);cx.rotate(t*.03);cx.fillStyle=ph==='sunset'?'#ffe0a0':'#fffbe2';cx.globalAlpha=.13*(1-c.dark*2)*(c.fog?.3:1);for(let i=0;i<12;i++){cx.rotate(.5236);cx.beginPath();cx.moveTo(-r*.3,0);cx.lineTo(-r*1.600,-r*9);cx.lineTo(r*1.600,-r*9);cx.lineTo(r*.3,0);cx.fill()}cx.restore();
+    G=cx.createRadialGradient(sx,sy,r*.8,sx,sy,r*3.400);const q=ph==='sunset'?'#ffd98a':'#fff7cf';G.addColorStop(0,q+'88');G.addColorStop(1,q+'00');cx.fillStyle=G;cx.fillRect(sx-r*4,sy-r*4,r*8,r*8);cx.fillStyle=q;cx.beginPath();cx.arc(sx,sy,r,0,7);cx.fill()}}
   if(c.spiral)spiral(t);else clouds(t,c);
   // Lightning sits between the clouds and the land
   let flash=0;if(c.bolt&&!calm){if(t>nextBolt){bolt={t,b:makeBolt()};nextBolt=t+c.bolt*(.7+Math.random()*.8)}if(bolt){const k=(t-bolt.t)/.55;if(k<1){flash=(1-k)**2;cx.fillStyle=`rgba(214,228,255,${flash*.42})`;cx.fillRect(0,0,W,H);cx.lineJoin='round';for(const[p,w]of bolt.b)for(const[lw,col]of[[w*4,`rgba(170,200,255,${flash*.35})`],[w,`rgba(255,255,255,${Math.min(1,flash*1.600)})`]]){cx.lineWidth=lw;cx.strokeStyle=col;cx.beginPath();p.forEach((q,i)=>i?cx.lineTo(...q):cx.moveTo(...q));cx.stroke()}}}}
