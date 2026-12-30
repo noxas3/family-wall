@@ -3,7 +3,7 @@
 How it works:
   1. The owner makes a shared album that "Anyone with the Link" can open, and enters its link
      in setup. No Apple Account or password is involved.
-  2. Once an hour this file reads the list of photos behind that link, the way a web browser
+  2. Once an hour, or once a day if the homeowner prefers, this file reads the list of photos behind that link, the way a web browser
      would. New photos are downloaded, and photos taken out of the album are deleted here.
   3. Each photo is made small enough for the wall before it is stored, so even a small
      computer such as a Raspberry Pi 3 can show it.
@@ -42,8 +42,9 @@ MAX_PHOTOS = 300  # The newest ones. About 75 MB on disk.
 MAX_LIST = 5_000  # Never read further than this into a huge album
 MAX_BYTES = 40_000_000  # Largest single download
 SIDE = 1600  # The wall is drawn 1600 wide, so more detail would only cost memory
-CHECK_EVERY = 3600  # Seconds between looks at the album
+HOUR, DAY = 3600, 86400  # Seconds between looks at the album. The homeowner picks one.
 RETRY_AFTER = 600  # Sooner than that when something went wrong or a photo is missing
+RETRIES = 3  # Then wait for the next regular look, so one broken photo cannot cause endless ones
 
 NEW_LINK = re.compile(r"https://photos\.icloud\.com/shared/album/([\w-]{10,64})")
 OLD_LINK = re.compile(r"https://(?:www\.)?icloud\.com/sharedalbum/(?:[a-z-]+/)?#([\w-]{10,64})")
@@ -280,14 +281,17 @@ class Photos:
         run: Callable[..., Awaitable[Any]],
         save: Callable[[], Awaitable[None]],
         tell: Callable[[], None],
+        daily: Callable[[], bool] = lambda: False,
     ) -> None:
         self.folder = folder
         self._web, self._run, self._save, self._tell = web, run, save, tell  # run: does slow work off the main loop
+        self._daily = daily  # Did the homeowner choose to look only once a day?
         self.link: str | None = None
         self.title = ""
         self.ids: list[str] = []  # Photos ready to show, newest first
         self.problem = ""
-        self.due = 0.0  # When to look at the album again
+        self.looked: float | None = None  # When the album was last read. None: look as soon as possible.
+        self.failed = 0  # How many looks in a row went wrong
         self.busy = asyncio.Lock()
 
     def load(self, saved: dict | None) -> None:
@@ -303,7 +307,7 @@ class Photos:
         """What screens may know. Never the link, because it opens the album for anyone."""
         if not self.link:
             return None
-        return {"title": self.title, "ids": self.ids, "problem": self.problem, "busy": self.busy.locked()}
+        return {"title": self.title, "ids": self.ids, "problem": self.problem, "busy": self.busy.locked(), "daily": self._daily()}
 
     def path(self, photo_id: str) -> Path | None:
         """The file of a photo that is in the album now."""
@@ -314,10 +318,21 @@ class Photos:
         title, photos = await Reader(self._web()).album(link)
         if link.strip() != self.link:
             self.ids = []  # Another album, so none of the old photos may show again
-        self.link, self.title, self.problem, self.due = link.strip(), title, "", 0.0
+        self.link, self.title, self.problem = link.strip(), title, ""
+        self.look_soon()
         await self._save()
         self._tell()
         return len(photos)
+
+    def look_soon(self) -> None:
+        """Read the album at the next check, without waiting for the hour or day to pass."""
+        self.looked, self.failed = None, 0
+
+    def _wait(self) -> int:
+        """Seconds between the last look and the next. Worked out each time, so a new choice counts at once."""
+        if 0 < self.failed <= RETRIES:
+            return RETRY_AFTER
+        return DAY if self._daily() else HOUR
 
     async def forget(self) -> None:
         """Stop using the album and delete every copy."""
@@ -330,7 +345,9 @@ class Photos:
     async def check(self, now: float | None = None) -> None:
         """Fetch what is new, if it is time to look."""
         now = time.monotonic() if now is None else now
-        if not self.link or now < self.due or self.busy.locked():
+        if not self.link or self.busy.locked():
+            return
+        if self.looked is not None and now - self.looked < self._wait():
             return
         async with self.busy:
             link = None
@@ -343,7 +360,8 @@ class Photos:
                     missing, problem = 1, TRYING if str(err) == AWAY else str(err)
                 if self.link == link:
                     self.problem = problem
-                    self.due = now + (RETRY_AFTER if missing else CHECK_EVERY)
+                    self.looked = now
+                    self.failed = self.failed + 1 if missing else 0
                     await self._save()
         self._tell()
 

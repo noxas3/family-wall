@@ -199,7 +199,8 @@ This is optional. It shows the photos of one iCloud shared album, with no Apple 
   seeing. Family Wall keeps the link in Home Assistant's storage, which is also in its backups, and never
   shows it on a screen.
 - The newest 300 photos are copied to Home Assistant, about 75 MB, and made small enough for a Raspberry
-  Pi 3 screen. Videos are left out. New and deleted photos follow within about an hour.
+  Pi 3 screen. Videos are left out. New and deleted photos follow within about an hour,
+  or within a day if you choose **Once a day** in Settings > Photos.
 - Apple offers no official way for apps to read a shared album, so a change by Apple can stop new photos
   from arriving. The wall then keeps the photos it has, and Settings > Photos says what is wrong.
 - Upgrading an older album in iOS 27 can change its link. If photos stop arriving, connect the new link.

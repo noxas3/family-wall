@@ -1,5 +1,11 @@
 # What changed
 
+## 0.10.1
+
+- **Check for new photos once a day:** Settings > Photos now lets you choose between every hour and
+  once a day. It stays on every hour until you change it.
+- A photo that cannot be opened no longer makes the wall check the album every ten minutes.
+
 ## 0.10.0
 
 - **Photo slideshow:** the wall can show the photos of an iCloud shared album. Connect one under
