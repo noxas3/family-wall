@@ -40,6 +40,8 @@ jobs:
       - run: node tests/test_gcal.mjs
       - run: node tests/test_text_size.mjs
       - run: node tests/test_zone.mjs
+      - run: node tests/test_scene.mjs
+      - run: node tests/test_layout.mjs
 
   hassfest:
     name: Home Assistant's own check
