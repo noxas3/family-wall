@@ -1,9 +1,10 @@
 /* ================= SETUP PAGE FOR THE OWNER =================
    Walks the owner through calendars, cameras, lights, weather and the wall's login.
-   Signing in to Apple and to camera brands is handled by signin.js. */
+   Signing in to Apple and to camera brands is handled by signin.js. Google links are checked by gcal.js. */
 import { CSS } from './styles.js';
 import { HomeDate, zoneList, zoneName } from './zone.js';
-import { createSignin, CAMERA_BRANDS } from './signin.js';
+import { createSignin, CALENDARS, CAMERA_BRANDS } from './signin.js';
+import { readGoogleLink } from './gcal.js';
 
 const STEPS = [['cal', 'Calendars'], ['cam', 'Cameras'], ['dev', 'Lights'], ['todo', 'To-do'], ['wx', 'Weather'], ['tz', 'Time zone'], ['pics', 'Photos'], ['wall', 'Wall login'], ['sup', 'Support'], ['end', 'Finish']];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -31,13 +32,13 @@ export function createSetup(host, p) {
   const root = host.shadowRoot || host.attachShadow({ mode: 'open' });
   root.innerHTML = `<style>${CSS}${STYLE}</style><div id="setup"><h1></h1><div id="steps" role="group" aria-label="Setup steps"></div><div id="page"></div></div>`;
   const $ = i => root.getElementById(i);
-  let step = p.setupStart || 'cal', accounts = null, drop = new Set(), sure = false, busy = '', bad = '', good = '', users = null, find = '', gone = false, told = '';
+  let step = p.setupStart || 'cal', accounts = null, drop = new Set(), sure = false, busy = '', bad = '', good = '', users = null, find = '', calFrom = 'caldav', gone = false, told = '';
   const h = () => p.hass, S = () => p.setup;
 
   /* ---------- Reading Home Assistant ---------- */
   const name = id => h().states[id]?.attributes.friendly_name || id;
   const ids = dom => Object.keys(h().states).filter(i => dom.includes(i.split('.')[0]) && !h().entities[i]?.hidden && !h().entities[i]?.entity_category).sort((a, b) => name(a).localeCompare(name(b), 'en', { numeric: true }));
-  const from = brand => ids(brand === 'caldav' ? ['calendar'] : ['camera']).filter(i => h().entities[i]?.platform === brand);
+  const from = brand => ids(CALENDARS.includes(brand) ? ['calendar'] : ['camera']).filter(i => h().entities[i]?.platform === brand);
   const wallUsers = () => users.filter(u => u.is_active && !u.group_ids.includes('system-admin'));   // the wall never gets an administrator
   let known = {};                          // what each brand had before connecting, to spot what is new
   const areaOf = i => { const e = h().entities[i]; return e?.area_id || h().devices[e?.device_id]?.area_id || ''; };
@@ -53,7 +54,7 @@ export function createSetup(host, p) {
     const old = known[brand] || []; let fresh = [];
     for (let i = 0; i < 30 && !gone; i++) { await wait(1000); const now = from(brand).filter(x => !old.includes(x)); if (now.length && now.length === fresh.length) break; fresh = now; }
     if (!fresh.length) return 'Connected. Nothing has arrived yet, so check back here in a few minutes.';
-    if (brand === 'caldav') await save({ calendars: [...S().calendars, ...fresh] });
+    if (CALENDARS.includes(brand)) await save({ calendars: [...S().calendars, ...fresh] });
     else await save({ shown: [...new Set([...S().shown, ...fresh])], removed: S().removed.filter(x => !fresh.includes(x)) });
     return `Connected. ${fresh.length === 1 ? '1 new one is' : fresh.length + ' new ones are'} switched on above.`;
   };
@@ -73,14 +74,18 @@ export function createSetup(host, p) {
   };
   const placeHtml = () => { const k = h().config, spot = `${Number(k.latitude).toFixed(2)}, ${Number(k.longitude).toFixed(2)}`;
     return `<p>${!place ? 'Looking up the nearest town…' : place.town ? `This home is near <b>${esc(place.town)}</b>. Weather and storm alerts are for that area.` : place.covered === false ? `The National Weather Service does not cover this home's location (${spot}), so storm alerts will not work. If the home is in the United States, the location is wrong.` : `This home's location is ${spot}. The town name could not be looked up.`} <a href="/config/general" data-go>Change location</a></p>`; };
+  /* Google: one private link per calendar. No Google password or developer account is needed. */
+  const googleForm = () => `<form data-gcal-new><h3>Connect a Google calendar</h3><p>Do this once for each calendar, on a computer. Google’s phone app does not show the link.</p><ol><li>Open <a href="https://calendar.google.com/calendar/r/settings" target="_blank" rel="noopener">Google Calendar settings</a> and sign in.</li><li>On the left, under Settings for my calendars, choose the calendar, then Integrate calendar.</li><li>Copy the link under <b>Secret address in iCal format</b> and paste it here.</li></ol>
+      ${field('Name on the wall', 'gname', 'text', 'required maxlength="30" autocomplete="off" placeholder="Emma"')}${field('Secret address', 'glink', 'text', 'required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"')}<p>Keep this link private, because anyone who has it can read the calendar. If a work or school account does not show it, its administrator has switched it off.</p>${send('remote_calendar', 'Connect calendar', link.busy && link.brand === 'remote_calendar')}</form>`;
   const PAGE = {
-    cal: () => { const c = ids(['calendar']); return `<h2>Whose calendars should show?</h2><p>Connect each Apple account once. Shared calendars come along with it.</p>
+    cal: () => { const c = ids(['calendar']); return `<h2>Whose calendars should show?</h2><p>Connect each person’s calendar. Apple and Google can be mixed.</p>
       ${c.length ? `<div class="list">${c.map(i => sw('cal', i, S().calendars.includes(i))).join('')}</div>` : ''}
-      <form data-brand="caldav"><h3>Connect an Apple account</h3><ol><li>Open <a href="https://account.apple.com" target="_blank" rel="noopener">account.apple.com</a> and sign in.</li><li>Go to Sign-In and Security, then App-Specific Passwords.</li><li>Make one named Family Wall and enter it here.</li></ol>
-      ${field('Apple Account email', 'username', 'email', 'required autocomplete="off" autocapitalize="none"')}${field('App-specific password', 'password', 'password', 'required autocomplete="off" placeholder="xxxx-xxxx-xxxx-xxxx"')}${send('caldav', 'Connect calendars', link.busy && link.brand === 'caldav')}</form>`; },
+      <h3>Connect a calendar from</h3><div class="row" role="group" aria-label="Calendar from">${[['caldav', 'Apple'], ['remote_calendar', 'Google']].map(([k, t]) => `<button class="b" data-cal-from="${k}" aria-pressed="${calFrom === k}">${t}</button>`).join('')}</div>
+      ${calFrom === 'remote_calendar' ? googleForm() : `<form data-brand="caldav"><h3>Connect an Apple account</h3><p>Do this once per account. Shared calendars come along with it.</p><ol><li>Open <a href="https://account.apple.com" target="_blank" rel="noopener">account.apple.com</a> and sign in.</li><li>Go to Sign-In and Security, then App-Specific Passwords.</li><li>Make one named Family Wall and enter it here.</li></ol>
+      ${field('Apple Account email', 'username', 'email', 'required autocomplete="off" autocapitalize="none"')}${field('App-specific password', 'password', 'password', 'required autocomplete="off" placeholder="xxxx-xxxx-xxxx-xxxx"')}${send('caldav', 'Connect calendars', link.busy && link.brand === 'caldav')}</form>`}`; },
     cam: () => { const c = ids(['camera']); return `<h2>Which cameras should show?</h2>
       ${c.length ? `<div class="list">${c.map(i => sw('dev', i, p.isShown(i))).join('')}</div>` : '<p>Pick a brand to connect. No cameras? Skip this step.</p>'}
-      ${link.brand && link.brand !== 'caldav' ? link.html() : link.picker()}`; },
+      ${link.brand && !CALENDARS.includes(link.brand) ? link.html() : link.picker()}`; },
     dev: () => { const all = ids(['light', 'switch', 'fan', 'input_boolean']), f = find.toLowerCase(), c = all.filter(i => !f || name(i).toLowerCase().includes(f) || h().areas[areaOf(i)]?.name.toLowerCase().includes(f)), rooms = Object.values(h().areas).sort((a, b) => a.name.localeCompare(b.name)); return `<h2>Which lights and outlets should show?</h2><p>Leave off anything that should never be switched off by accident, such as a freezer.</p>
       ${all.length > 10 ? `<label class="t">Find a light or room<input class="in" id="f-find" data-find type="search" value="${esc(find)}"></label>` : ''}
       <div class="list" id="devs">${c.map(i => { const on = p.isShown(i), a = areaOf(i); return `<div class="item">${sw('dev', i, on, h().areas[a]?.name || '')}${on ? `<select class="in" id="room-${esc(i)}" data-room="${esc(i)}" aria-label="Room for ${esc(name(i))}"><option value="">No room</option>${rooms.map(r => `<option value="${esc(r.area_id)}"${r.area_id === a ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select>` : ''}</div>`; }).join('') || `<p>${all.length ? 'Nothing matches.' : 'No lights or outlets are connected yet.'}</p>`}</div>
@@ -115,14 +120,14 @@ export function createSetup(host, p) {
       <ul>${[[`${n(S().calendars)} calendars`, n(S().calendars)], [`${n(cams)} cameras`, 1], [`${n(devs)} lights and outlets`, 1], ...(done.todo() ? [[`${n(ids(['todo']).filter(p.isShown))} to-do lists`, 1]] : []), [S().weather ? 'Weather forecast on' : 'No weather forecast', 1], [zoneName(S().time_zone || h().config.time_zone), 1], [S().wall_user ? 'Wall login chosen' : 'No wall login yet. The wall needs one to run by itself.', 1]].map(x => `<li>${esc(x[0])}</li>`).join('')}</ul>${placeHtml()}${n(S().calendars) ? '' : '<p class="bad">Choose at least one calendar first.</p>'}<h3>Starting over?</h3><button class="b" data-step="reset">Factory reset…</button>`; },
   };
   /* ---------- Factory reset ---------- */
-  const WALL_BRANDS = ['caldav', 'local_todo', ...Object.keys(CAMERA_BRANDS)];
+  const WALL_BRANDS = [...CALENDARS, 'local_todo', ...Object.keys(CAMERA_BRANDS)];
   const loadAccounts = async () => {
     try { accounts = (await h().callWS({ type: 'config_entries/get' })).filter(a => WALL_BRANDS.includes(a.domain)); } catch (e) { accounts = []; bad = 'Could not read the list of connected accounts.'; }
     drop = new Set(accounts.filter(a => (S().accounts || []).includes(a.entry_id)).map(a => a.entry_id)); draw();   // accounts connected some other way start switched off
   };
   PAGE.reset = () => `<h2>Factory reset</h2><p>Use this to hand the wall to another family, or to start over. It cannot be undone.</p>
     <h3>This erases</h3><ul><li>Which calendars, cameras, lights and weather to show, and the time zone</li><li>Colors, names, layout and the settings PIN</li><li>The slideshow’s photos in this home. The album in iCloud stays.</li></ul>
-    <h3>Accounts and lists to remove</h3>${accounts === null ? '<p>Loading…</p>' : accounts.length ? `<div class="list">${accounts.map(a => `<button role="switch" aria-checked="${drop.has(a.entry_id)}" data-account="${esc(a.entry_id)}"><span>${esc(a.title)} <small>${esc(a.domain === 'caldav' ? 'Calendar' : a.domain === 'local_todo' ? 'To-do list, with everything on it' : CAMERA_BRANDS[a.domain]?.name || a.domain)}</small></span></button>`).join('')}</div><p>These are removed from all of Home Assistant, not only the wall. Accounts connected outside this setup start switched off.</p>` : '<p>No accounts or to-do lists are connected.</p>'}
+    <h3>Accounts and lists to remove</h3>${accounts === null ? '<p>Loading…</p>' : accounts.length ? `<div class="list">${accounts.map(a => `<button role="switch" aria-checked="${drop.has(a.entry_id)}" data-account="${esc(a.entry_id)}"><span>${esc(a.title)} <small>${esc(CALENDARS.includes(a.domain) ? 'Calendar' : a.domain === 'local_todo' ? 'To-do list, with everything on it' : CAMERA_BRANDS[a.domain]?.name || a.domain)}</small></span></button>`).join('')}</div><p>These are removed from all of Home Assistant, not only the wall. Accounts connected outside this setup start switched off.</p>` : '<p>No accounts or to-do lists are connected.</p>'}
     <h3>This stays</h3><ul><li>Home Assistant, its lights, rooms and automations</li><li>The wall’s login, so the screen starts again after the next setup</li><li>The support login, switched off</li></ul>
     <button class="b danger" data-erase ${busy || accounts === null ? 'disabled' : ''}>${busy === 'reset' ? 'Erasing…' : sure ? 'Tap again to erase' : 'Erase and start over'}</button>`;
   const erase = async () => {
@@ -135,7 +140,7 @@ export function createSetup(host, p) {
     draw();
   };
   const draw = () => {
-    if (gone) return; const m = link.message, tab = { caldav: 'cal' }[link.brand] || 'cam', showBad = bad || (step === tab ? m.bad : ''), showGood = good || (step === tab || step === 'cam' && !link.brand ? m.good : '');
+    if (gone) return; const m = link.message, tab = CALENDARS.includes(link.brand) ? 'cal' : 'cam', showBad = bad || (step === tab ? m.bad : ''), showGood = good || (step === tab || step === 'cam' && !link.brand ? m.good : '');
     // Keep anything half-typed, except when a form was just sent
     const keep = Object.fromEntries([...root.querySelectorAll('#page input:not([type=checkbox])')].filter(i => i.id && !i.dataset.clear && i.value).map(i => [i.id, i.value])), at = root.activeElement?.id, i = STEPS.findIndex(s => s[0] === step);
     root.querySelector('h1').textContent = S().done ? 'Change your setup' : 'Set up your family wall';
@@ -175,6 +180,7 @@ export function createSetup(host, p) {
     if (away) { e.preventDefault(); history.pushState(null, '', away.getAttribute('href')); dispatchEvent(new CustomEvent('location-changed', { detail: { replace: false } })); return; }
     const t = e.target.closest('button'); if (!t || t.type === 'submit' && t.form) return; const d = t.dataset, on = t.getAttribute('aria-checked') !== 'true';
     if (d.brandPick) { known[d.brandPick] = from(d.brandPick); link.start(d.brandPick); }
+    else if (d.calFrom) { calFrom = d.calFrom; bad = good = ''; if (!link.busy) link.cancel(); draw(); }
     else if ('brandCancel' in d) { link.cancel(); draw(); }
     else if ('erase' in d) { if (busy !== 'reset') erase(); }
     else if (d.account) { on ? drop.add(d.account) : drop.delete(d.account); sure = false; draw(); }
@@ -214,6 +220,12 @@ export function createSetup(host, p) {
     if (f.dataset.brand && f.dataset.brand !== 'caldav') return link.submit(f);
     f.querySelectorAll('input[type=password]').forEach(i => { i.value = ''; i.dataset.clear = 1; });   // secrets leave the page as soon as they are sent
     if (f.dataset.brand) { if (!link.busy) { known.caldav = from('caldav'); link.apple(t(v.username), t(v.password)); } }
+    else if ('gcalNew' in f.dataset) {
+      if (link.busy) return; const { url, problem } = readGoogleLink(v.glink); bad = good = ''; link.clear();
+      if (problem) { bad = problem; return draw(); }
+      known.remote_calendar = from('remote_calendar'); await link.google(t(v.gname), url);
+      if (link.message.good) { for (const i of ['f-gname', 'f-glink']) if ($(i)) $(i).value = ''; }   // ready for the next calendar, and the private link leaves the page
+    }
     else if ('albumNew' in f.dataset) {
       if (busy) return; busy = 'album'; bad = good = ''; draw();
       try { const { count } = await p.albumDo('connect', t(v.link)); good = count ? `Connected. ${count} ${count === 1 ? 'photo' : 'photos'} found, and they are on their way to the wall.` : 'Connected, but the album has no photos yet. Add some and they will appear.'; const i = $('f-link'); if (i) i.dataset.clear = 1; }

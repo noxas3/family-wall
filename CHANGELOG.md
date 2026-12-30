@@ -1,5 +1,12 @@
 # What changed
 
+## 0.12.0
+
+- **Google Calendar:** connect Google calendars next to Apple ones, under Family wall > Setup > Calendars.
+  Paste each calendar's private link from Google. No Google password or developer account is needed.
+- Changes made in Google Calendar are fetched every ten minutes.
+- If a connected Google calendar stops answering, the wall keeps its events and says so.
+
 ## 0.11.0
 
 - **Time zone:** the wall now uses Home Assistant's time zone, not the screen's own. A screen that

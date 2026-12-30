@@ -64,7 +64,8 @@ works too, at the same address.
 Sign in as the owner on a phone or computer and choose **Family wall** from the menu. It walks
 through:
 
-1. **Calendars:** connect each Apple account with an app-specific password.
+1. **Calendars:** connect each Apple account with an app-specific password, and each Google
+   calendar with its private link. See Google Calendar below.
 2. **Cameras:** pick a brand and sign in. See the list below.
 3. **Lights:** switch on what should appear, and pick a room for each.
 4. **Weather:** choose the forecast and storm alerts, and check that the town shown is right.
@@ -75,6 +76,23 @@ through:
 
 To change anything later, open **Family wall** as the owner. **Setup** is at the top and lists every
 step with what is chosen now. Tap one to change it, then **Done**. Nothing else is erased.
+
+## Google Calendar
+
+Apple and Google calendars can be mixed. Google needs one link for each calendar, copied on a computer:
+
+1. Open Google Calendar's settings, and choose the calendar under **Settings for my calendars**.
+2. Choose **Integrate calendar**, and copy the link under **Secret address in iCal format**.
+3. Open Family wall as the owner, then **Setup > Calendars > Google**. Give it a name and paste the link.
+
+- **Anyone who has the link can read that calendar.** If it gets out, press **Reset** next to it in
+  Google, which makes a new link and stops the old one.
+- **After a reset**, the wall says a calendar is not answering. In Home Assistant, open **Settings >
+  Devices & services > Remote Calendar**, choose **Reconfigure** for that calendar, and paste the new link.
+- The wall only reads calendars. Add and change events in Google Calendar as usual. Home Assistant asks
+  Google for changes every ten minutes and the wall reads them every fifteen, so allow about half an hour.
+- **No secret address?** Some work and school accounts have it switched off by their administrator.
+- Home Assistant stores the link, so it is also in its backups. Factory reset removes it.
 
 ## Seasons
 
@@ -240,7 +258,7 @@ token, the wake-up cannot reach the screen and this refresh is what brings the w
 
 ## Good to know
 
-- **Passwords** go straight to Home Assistant's own Apple and camera connections. Family Wall
+- **Passwords and Google links** go straight to Home Assistant's own connections. Family Wall
   does not save them. Home Assistant does, and they are in its backups, so keep backups safe.
 - **Setup is owner-only.** The wall's login cannot add accounts or devices.
 - **Cameras** show pictures, not smooth video. Blink takes a new one at most once a minute per

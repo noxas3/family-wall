@@ -11,9 +11,12 @@ What this file does:
   5. Switches the installer's own login on and off, when the household says so. See support.py.
   6. Notices new logins, and keeps those made during support access off. See logins.py.
   7. Keeps small copies of the photos in an iCloud shared album, for the slideshow. See photos.py.
+  8. Asks Google for calendar changes every ten minutes, because Home Assistant would only
+     look once a day.
 
 Apple and Blink passwords never come through this file. The setup page hands them
-straight to Home Assistant's own CalDAV and Blink integrations.
+straight to Home Assistant's own CalDAV and Blink integrations. Google Calendar's private
+links go to its Remote Calendar integration the same way.
 """
 
 from __future__ import annotations
@@ -42,7 +45,7 @@ from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import HomeAssistantView, StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant, callback
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.network import NoURLAvailableError, get_url
@@ -58,7 +61,7 @@ from .support import HOURS, Support, SupportError
 _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "family_wall"
-VERSION = "0.11.0"  # Keep the same as manifest.json. The tests check this.
+VERSION = "0.12.0"  # Keep the same as manifest.json. The tests check this.
 NWS_URL = "https://api.weather.gov/alerts/active"
 POINT_URL = "https://api.weather.gov/points"  # Names the town nearest to the home
 ALERT_EVERY = timedelta(seconds=60)
@@ -92,6 +95,7 @@ SETUP_SCHEMA = vol.Schema(
 )
 
 PHOTOS_EVERY = timedelta(minutes=10)  # photos.py decides if it is really time to look
+GOOGLE_EVERY = timedelta(minutes=10)  # How often Google calendars are read again
 SUPPORT_EVERY = timedelta(seconds=2)  # How soon the banner notices support signing in
 UNLOCK_FOR = 600  # Seconds the wall may change the PIN after it was entered
 
@@ -171,6 +175,23 @@ class Wall:
     async def check_photos(self, _now: Any = None) -> None:
         """Look for new photos in the shared album, if the chosen hour or day has passed."""
         await self.photos.check()
+
+    async def check_google(self, _now: Any = None) -> None:
+        """Read the chosen Google calendars again, so changes reach the wall the same day.
+
+        Home Assistant's Remote Calendar looks once a day by itself. Apple calendars are
+        left out, because they are already read fresh each time a screen asks.
+        """
+        registry = er.async_get(self.hass)
+        ids = [
+            i
+            for i in self.setup["calendars"]
+            if (entry := registry.async_get(i)) and entry.platform == "remote_calendar"
+        ]
+        if ids:
+            await self.hass.services.async_call(
+                "homeassistant", "update_entity", {"entity_id": ids}, blocking=True
+            )
 
     @callback
     def watch_kiosk(self) -> None:
@@ -391,6 +412,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     entry.async_on_unload(
         async_track_time_interval(hass, wall.check_photos, PHOTOS_EVERY)
+    )
+    entry.async_on_unload(
+        async_track_time_interval(hass, wall.check_google, GOOGLE_EVERY)
     )
     entry.async_create_background_task(hass, wall.check_photos(), "family_wall_photos")
     entry.async_on_unload(hass.bus.async_listen(EVENT_USER_ADDED, wall.login_added))

@@ -28,11 +28,14 @@ export const CAMERA_BRANDS = {
 /* Plain wording for the errors people hit most. Anything else uses Home Assistant's own wording. */
 const PROBLEMS = {
   caldav: { invalid_auth: 'Apple did not accept that. Check the email, and use an app-specific password instead of your normal one.', cannot_connect: 'Could not reach Apple. Check the internet connection and try again.' },
+  remote_calendar: { already_configured: 'A calendar with that name or link is already connected. If it is not in the list above, or its link changed, see Google Calendar in the install guide.', forbidden: 'Google refused that link. It may have been reset, so copy the newest one.', cannot_connect: 'Google did not accept that link. Copy it again, and check the internet connection.', timeout_connect: 'Google took too long to answer. Try again in a moment.', invalid_ics_file: 'Home Assistant could not read that calendar. Check that the link is the “Secret address in iCal format”.' },
   blink: { invalid_auth: 'Blink did not accept that. Check it in the Blink app before trying again, because repeated tries can lock the account.', invalid_access_token: 'The code was not accepted. Start again to get a new one.', cannot_connect: 'Could not reach Blink. Wait a few minutes and try again.', unknown: 'Could not reach Blink. Check the internet connection, then try again.' },
   ring: { invalid_auth: 'Ring did not accept that. Check it in the Ring app, then try again.', unknown: 'Could not reach Ring. Check the internet connection and try again.' },
   onvif: { onvif_error: 'Could not talk to that camera. Check the address and port, and that ONVIF is switched on in the camera’s own app.', auth_failed: 'The camera did not accept that user name or password. Some cameras need a separate ONVIF user, made in their own app.', no_onvif_service: 'Something answered, but it is not an ONVIF camera. Check the address and port.', no_h264: 'This camera does not send video in a format Home Assistant can use. Try switching it to H264 in its own app.' },
   eufy_home_security: { invalid_auth: 'eufy did not accept that. Check it in the eufy app before trying again, because failed tries can lock the account for 24 hours.', invalid_captcha: 'Those characters did not match. Try the new picture.', invalid_verify_code: 'That code was not accepted. Use the newest one from eufy’s email.', login_limited: 'eufy is refusing sign-ins for now. Stop and wait a day, because each try restarts the wait.' },
 };
+/* These two have their own forms on the Calendars step, so the camera step leaves them out */
+export const CALENDARS = ['caldav', 'remote_calendar'];
 const COMMON = { invalid_auth: 'Those sign-in details were not accepted. Check them and try again.', cannot_connect: 'Could not reach it. Check the address, and that it is switched on and on the home network, then try again.', no_devices_found: 'Nothing was found on the home network. Start again and enter the address.', timeout: 'It took too long to answer. Try again in a moment.', unknown: 'That did not go through. Check the internet connection and what you typed, then try again.' };
 const CODE_WRONG = 'That code was not accepted. Check it and try again.';
 const OFFLINE = 'Home Assistant is not answering. Check that this device is on the home network, then try again.';
@@ -57,8 +60,8 @@ export function createSignin(getHass, changed, done) {
   const take = async (r, mine) => {
     if (mine !== run) { drop(r); return; }
     step = r; bad = problem(r);
-    if (r.type === 'create_entry') { step = null; const b = brand; good = await done(b, r.result?.entry_id); if (mine === run) { busy = false; if (b !== 'caldav') brand = null; } }
-    else if (r.type === 'abort') { step = null; if (/already_configured/.test(r.reason)) good = 'That one is already connected.'; else bad = PROBLEMS[brand]?.[r.reason] || COMMON[r.reason] || plain(words(`abort.${r.reason}`, r.description_placeholders || {})) || ANY; }
+    if (r.type === 'create_entry') { step = null; const b = brand; good = await done(b, r.result?.entry_id); if (mine === run) { busy = false; if (!CALENDARS.includes(b)) brand = null; } }
+    else if (r.type === 'abort') { step = null; if (/already_configured/.test(r.reason) && !PROBLEMS[brand]?.[r.reason]) good = 'That one is already connected.'; else bad = PROBLEMS[brand]?.[r.reason] || COMMON[r.reason] || plain(words(`abort.${r.reason}`, r.description_placeholders || {})) || ANY; }
     busy = false; changed();
   };
   const send = async (id, data) => {
@@ -93,11 +96,17 @@ export function createSignin(getHass, changed, done) {
       return send(step.flow_id, data);
     },
     /* Apple uses its own simpler form, so the two answers are passed in directly */
-    async apple(username, password) {
+    apple(username, password) {
       const bare = password.replace(/[\s-]/g, ''); if (/^[a-z]{16}$/i.test(bare)) password = bare.toLowerCase().match(/.{4}/g).join('-');   // spaces or missing dashes are fine
-      api.cancel(); brand = 'caldav'; const mine = run; busy = true; changed();
-      try { const first = await post(null, { handler: 'caldav', show_advanced_options: false }); if (mine !== run) return drop(first); step = first; } catch (e) { busy = false; bad = h().connected === false || e instanceof TypeError ? OFFLINE : ANY; return changed(); }
-      await send(step.flow_id, { url: 'https://caldav.icloud.com/', username, password, verify_ssl: true });
+      return api.calendar('caldav', { url: 'https://caldav.icloud.com/', username, password, verify_ssl: true });
+    },
+    /* Google needs no account: its private link is handed to Home Assistant's Remote Calendar */
+    google: (name, url) => api.calendar('remote_calendar', { calendar_name: name, url, verify_ssl: true }),
+    /* Start a calendar connection and answer its first question right away */
+    async calendar(kind, answers) {
+      api.cancel(); brand = kind; const mine = run; busy = true; changed();
+      try { const first = await post(null, { handler: kind, show_advanced_options: false }); if (mine !== run) return drop(first); step = first; } catch (e) { busy = false; bad = h().connected === false || e instanceof TypeError ? OFFLINE : ANY; return changed(); }
+      await send(step.flow_id, answers);
       if (step) { const s = step; drop(s); step = null; }           // a failed try starts fresh next time
     },
 

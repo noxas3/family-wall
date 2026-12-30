@@ -238,6 +238,8 @@ class FamilyWallPanel extends HTMLElement {
     const lists = await Promise.all(this.setup.calendars.map(async id => {
       try {
         const got = await this._hass.callApi('GET', `calendars/${id}?start=${encodeURIComponent(a.toISOString())}&end=${encodeURIComponent(b.toISOString())}`);
+        // A Google calendar that stops answering still hands out its old events, so look at its state too
+        if (this._hass.entities[id]?.platform === 'remote_calendar' && this._hass.states[id]?.state === 'unavailable') missed = true;
         return got.map(e => { const all = !!e.start.date; return { p: id, title: e.summary || 'Busy', all, start: all ? day(e.start.date) : new Date(e.start.dateTime), end: all ? day(e.end.date) : new Date(e.end.dateTime) }; });
       } catch (err) { missed = true; return this.events.filter(e => e.p === id); }    // keep the last good events if a calendar cannot be reached
     }));
