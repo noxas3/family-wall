@@ -471,6 +471,7 @@ export function createWall(host, api, mode = 'wall') {
     el.querySelector('.body').scrollTop = y;
   };
   const phone = () => {
+    $('phone').classList.toggle('big', S.text === 'large');
     drawBar(); const el = $('ph'), pages = [...(S.panels.todo && todos().length ? [['todo', ['To-do', todoPage]]] : []), ...Object.entries(PAGES)];
     if (typing(el)) {                      // leave the text box and the keyboard alone, but let someone adding to-dos see the list grow
       if (root.activeElement.matches('[data-todo-add] input')) for (const t of todos()) { const x = [...el.querySelectorAll('[data-list]')].find(x => x.dataset.list === t.id); if (x) put(x, todoList(t, onPage(t))); }
@@ -523,7 +524,8 @@ export function createWall(host, api, mode = 'wall') {
     else if (d.hol) { S.holOff = S.holOff.includes(d.hol) ? S.holOff.filter(x => x !== d.hol) : [...S.holOff, d.hol]; change(); back(`[data-hol="${d.hol}"]`); }
     else if (d.cust) { S.custom = { ...S.custom, [d.cust]: d.v }; change(); back(`[data-cust="${d.cust}"][data-v="${d.v}"]`); }
     else if (d.set) { if (d.v === 'custom' && !S.custom) S.custom = { bg: LOOKS[S.look][1], ac: LOOKS[S.look][2], card: ['dusk', 'night'].includes(S.look) ? 'dark' : 'light' };   // start from the current colors
-      S[d.set] = d.v; if (d.set === 'photoEvery') show?.hurry(seconds(d.v)); change(); back(`[data-set="${d.set}"][data-v="${d.v}"]`); }
+      S[d.set] = d.v; if (d.set === 'photoEvery') show?.hurry(seconds(d.v)); change(); back(`[data-set="${d.set}"][data-v="${d.v}"]`);
+      if (d.set === 'text') root.activeElement?.scrollIntoView({ block: 'nearest' }); }   // the page just grew or shrank, so keep the button in view
     else if (d.panel) { S.panels = { ...S.panels, [d.panel]: !S.panels[d.panel] }; change(); back(`[data-panel="${d.panel}"]`); }
     else if (d.hide) { S.hidden = shown(d.hide) ? [...S.hidden, d.hide] : S.hidden.filter(x => x !== d.hide); change(); back(`[data-hide="${CSSesc(d.hide)}"]`); }
     else if (d.fav) { const f = favs().map(c => c.id); S.favs = f.includes(d.fav) ? (f.length > 1 ? f.filter(x => x !== d.fav) : f) : [...f, d.fav].slice(-3); change(); back(`[data-fav="${CSSesc(d.fav)}"]`); }

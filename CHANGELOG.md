@@ -1,5 +1,11 @@
 # What changed
 
+## 0.10.2
+
+- **Text size:** Large now makes text 25% bigger across the wall: the date, weather, calendar, lights,
+  to-dos and cameras. Before, only events and lights grew, and only a little.
+- The settings page grows too, on the wall and on a phone, so you see the change as you tap it.
+
 ## 0.10.1
 
 - **Check for new photos once a day:** Settings > Photos now lets you choose between every hour and

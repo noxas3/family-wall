@@ -12,7 +12,9 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;touch-actio
 #view{overflow:hidden;background:#111;position:relative}
 #size{position:relative}
 #wall{position:absolute;left:0;top:0;width:1600px;height:900px;transform-origin:0 0;background:var(--gr);color:var(--ik);display:grid;grid-template-columns:410px minmax(0,1fr);grid-template-rows:900px;overflow:hidden;user-select:none}
-#wall.big{--z:1.14}#wall{--z:1}
+/* --z is the Text size setting: 1 for Normal, 1.25 for Large. Text on the wall multiplies its size by it.
+   The settings page is part of the wall, so it grows too and the choice can be seen as it is made. */
+#wall{--z:1}#wall.big{--z:1.25}#wall.big #set .body{zoom:1.2}#phone.big{zoom:1.2}[data-set=text]{scroll-margin:24px}
 #wall.flip{grid-template-columns:minmax(0,1fr) 410px}
 #wall.flip #scene{order:2}
 #wall button{border:0;background:none;text-align:left}
@@ -22,19 +24,20 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;touch-actio
 #wall #grow{position:absolute;inset:0;width:100%}
 #wall.full #scene{position:absolute;inset:0;z-index:2}
 #wall.full #wx{right:auto;width:470px}#wall.full #clock b,#wall.full #clock b.long{font-size:170px;padding:0}#wall.full #alert{top:300px;right:auto;width:520px}
-#alert{position:absolute;left:28px;right:28px;top:214px;background:#c4161c;color:#fff;border-radius:16px;padding:12px 18px;font-size:22px;line-height:1.2;font-weight:700}
-#alert span{display:block;font-size:18px;font-weight:500;margin-top:2px}
+#alert{position:absolute;left:28px;right:28px;top:214px;background:#c4161c;color:#fff;border-radius:16px;padding:12px 18px;font-size:calc(22px*var(--z,1));line-height:1.2;font-weight:700}
+#alert span{display:block;font-size:calc(18px*var(--z,1));font-weight:500;margin-top:2px}
 #flash{position:absolute;inset:0;background:#dfe9ff;opacity:0;pointer-events:none;z-index:3}
 #clock{position:absolute;left:36px;top:34px;right:20px}
 #clock b{display:block;font-size:118px;line-height:.95;font-weight:700;letter-spacing:-.045em;font-variant-numeric:tabular-nums;white-space:nowrap}
 #clock b.long{font-size:104px;padding-top:8px}#clock b.long small{font-size:32px;margin-left:5px}
+#wall.big #clock span{display:block;line-height:1.15;text-wrap:balance}#wall.big:not(.full) #alert{top:246px}
 #clock b small{font-size:36px;letter-spacing:0;margin-left:8px;font-weight:600}
-#clock span{font-size:30px;font-weight:600}
+#clock span{font-size:calc(30px*var(--z,1));font-weight:600}
 #wx{position:absolute;left:36px;right:30px;bottom:24px;color:var(--og)}
 #wx .now{display:flex;align-items:center;gap:16px;margin-bottom:10px}
 #wx .now b{font-size:76px;line-height:1;font-weight:700;letter-spacing:-.03em}
-#wx .now span{font-size:22px;line-height:1.25}
-#wx .days{display:flex;justify-content:space-between;text-align:center;font-size:19px;font-weight:600}
+#wx .now span{font-size:calc(22px*var(--z,1));line-height:1.25}
+#wx .days{display:flex;justify-content:space-between;text-align:center;font-size:calc(19px*var(--z,1));font-weight:600}
 #wx .days svg{display:block;margin:4px auto;width:38px;height:38px}
 #wx .days i{display:block;font-style:normal;line-height:1.1;opacity:.8;font-weight:500}
 /* Right side: calendar, rooms, cameras */
@@ -46,36 +49,36 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;touch-actio
 #cal h2{font-size:30px;line-height:1.1;margin:0 auto 0 0;font-weight:700;letter-spacing:-.015em}
 #fam{flex:none;max-width:420px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#legend{display:flex;gap:20px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}#wall #gear{flex:none}
 .who span{white-space:nowrap;max-width:150px;overflow:hidden;text-overflow:ellipsis}
-#wall .who{flex:none}.who{display:flex;align-items:center;gap:8px;font-size:19px;font-weight:600}
+#wall .who{flex:none}.who{display:flex;align-items:center;gap:8px;font-size:calc(19px*var(--z));font-weight:600}
 .who::before{content:"";flex:none;width:16px;height:16px;border-radius:50%;background:var(--c)}
 .who.off{opacity:.4}
 #days{flex:1;display:grid;gap:8px;min-height:0}
 .day{border-radius:14px;padding:8px 6px;overflow:hidden}
-.day h3{margin:0 0 8px 4px;font-size:19px;font-weight:600;color:var(--mu);line-height:1.1}
-.day h3 b{display:block;font-size:32px;color:var(--ik);font-weight:700}
+.day h3{margin:0 0 8px 4px;font-size:calc(19px*var(--z,1));font-weight:600;color:var(--mu);line-height:1.1}
+.day h3 b{display:block;font-size:calc(32px*var(--z,1));color:var(--ik);font-weight:700}
 .day.today{background:color-mix(in srgb,var(--ac) 24%,var(--cd))}.day.today h3{background:var(--ac);color:var(--ai);border-radius:10px;margin:0 0 8px;padding:7px 10px}.day.today h3 b{color:var(--ai)}
 .ev{background:var(--c);color:#fff;border-radius:10px;padding:8px 6px;margin-bottom:7px;font-size:calc(17px*var(--z));line-height:1.2;font-weight:600;overflow-wrap:break-word;hyphens:auto}
 .ev small{display:block;font-size:calc(15px*var(--z));font-weight:500}
 .agenda .day{padding:14px 18px}.agenda .ev{font-size:calc(24px*var(--z));padding:14px 18px}.agenda .ev small{font-size:calc(19px*var(--z))}
-.agenda .day h3{font-size:22px}
-#home h3{margin:0 0 5px;line-height:1.2;font-size:19px;font-weight:600;color:var(--mu)}
+.agenda .day h3{font-size:calc(22px*var(--z,1))}
+#home h3{margin:0 0 5px;line-height:1.2;font-size:calc(19px*var(--z,1));font-weight:600;color:var(--mu)}
 #home h3:not(:first-child){margin-top:8px}
 #wall .dev{display:flex;align-items:center;gap:12px;width:100%;height:calc(52px*var(--z));padding:0 14px;border-radius:14px;margin-bottom:8px;box-shadow:inset 0 0 0 2px var(--ln);font-size:calc(20px*var(--z));font-weight:600;transition:background .15s}
 .dev span{min-width:0;overflow:hidden;text-align:left;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.dev i{flex:none}
 .dev svg{width:28px;height:28px;flex:none}
-.dev i{margin-left:auto;font-style:normal;font-size:17px;font-weight:500;color:var(--mu)}
+.dev i{margin-left:auto;font-style:normal;font-size:17px;font-weight:500;color:var(--mu)}#wall.big .dev{gap:8px}
 #wall .dev.on{background:var(--ac);color:var(--ai);box-shadow:none}.dev.on i{color:inherit}
-#wall #off{margin-top:auto;height:58px;border-radius:14px;background:var(--ik);color:var(--cd);font-size:21px;font-weight:700;text-align:center}
-#wall #cams.bar{height:68px}#cams.bar .allc{display:flex;align-items:center;justify-content:center;gap:12px;font-size:22px}#cams.bar svg{width:30px;height:30px}
+#wall #off{margin-top:auto;height:58px;border-radius:14px;background:var(--ik);color:var(--cd);font-size:calc(21px*var(--z,1));font-weight:700;text-align:center}
+#wall #cams.bar{height:68px}#cams.bar .allc{display:flex;align-items:center;justify-content:center;gap:12px;font-size:calc(22px*var(--z))}#cams.bar svg{width:30px;height:30px}
 #row{grid-column:1/-1;display:flex;gap:18px}#cams{flex:1;min-width:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;height:212px}
 #wall .cam{position:relative;border-radius:22px;overflow:hidden;padding:0}
 .cam svg{position:absolute;inset:0;width:100%;height:100%}
-.cam span{position:absolute;left:14px;bottom:12px;background:rgba(5,20,24,.78);color:#fff;font-size:20px;font-weight:600;padding:5px 14px;border-radius:99px}
+.cam span{position:absolute;left:14px;bottom:12px;background:rgba(5,20,24,.78);color:#fff;font-size:calc(20px*var(--z,1));font-weight:600;padding:5px 14px;border-radius:99px}
 #live{position:absolute;inset:0;background:rgba(3,14,18,.86);display:grid;place-items:center;z-index:3}
 #live .cam{width:1240px;height:700px}
 #wall #shut{position:absolute;right:36px;top:30px;background:#fff;color:#07303b;font-size:24px;font-weight:700;padding:14px 30px;border-radius:99px}
 #wall #sleep{position:absolute;inset:0;z-index:4;background:#000;color:#6d6257;text-align:center;font-size:210px;font-weight:600;letter-spacing:-.04em;width:100%}
-#sleep small{display:block;font-size:30px;letter-spacing:0;font-weight:500}
+#sleep small{display:block;font-size:calc(30px*var(--z,1));letter-spacing:0;font-weight:500}
 #wall #gear{width:56px;height:56px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--ln);display:grid;place-items:center}#gear svg{width:30px;height:30px}
 /* The column on the right: lights, then the HomePod card. Without lights the card is a strip under the calendar. */
 #side{display:flex;flex-direction:column;gap:18px;min-height:0}#side #home{flex:1;min-height:0}
@@ -83,22 +86,22 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;touch-actio
 .song{display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;align-items:center}.song+.song{border-top:2px solid var(--ln);padding-top:16px}
 .art{position:relative;width:72px;height:72px;border-radius:12px;overflow:hidden;background:var(--ln);color:var(--mu);display:grid;place-items:center}.art svg{width:34px;height:34px}.art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .what{line-height:1.2;font-size:calc(17px*var(--z))}.what>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.what b{font-size:calc(20px*var(--z));font-weight:700}.what small{font-size:calc(16px*var(--z));color:var(--mu)}
-.keysm{grid-column:1/-1;display:flex;align-items:center;gap:8px}.keysm output{flex:1;text-align:center;font-size:19px;font-weight:600;font-variant-numeric:tabular-nums}
+.keysm{grid-column:1/-1;display:flex;align-items:center;gap:8px}.keysm output{flex:1;text-align:center;font-size:calc(19px*var(--z,1));font-weight:600;font-variant-numeric:tabular-nums}
 #wall .keysm button{flex:none;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;box-shadow:inset 0 0 0 2px var(--ln)}#wall .keysm .go{background:var(--ac);color:var(--ai);box-shadow:none;margin-right:auto}.keysm svg{width:26px;height:26px}
 .nohome #play{grid-template-columns:repeat(auto-fit,minmax(480px,1fr));max-height:120px;padding:12px 16px}.nohome .song{grid-template-columns:72px minmax(0,1fr) auto}.nohome .song+.song{border:0;padding:0}.nohome .keysm{grid-column:auto}.nohome .keysm output{min-width:64px}
 /* The photo card, and photos over the whole screen. Photos fade in over the last one. */
 #wall #pics{position:relative;flex:0 1 200px;min-height:110px;width:100%;border-radius:22px;overflow:hidden;background:var(--cd);padding:0;color:var(--mu)}#side.solo #pics{flex:1}#wall #row #pics{flex:none;width:300px;height:212px}
-#pics span{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:16px;font-size:20px;font-weight:600}
+#pics span{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:16px;font-size:calc(20px*var(--z,1));font-weight:600}
 .frames{position:absolute;inset:0}.frames img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity 1.2s}.frames img.lit{opacity:1}.frames img.whole{object-fit:contain;background:#0a0f11}
 #wall #show{position:absolute;inset:0;z-index:3;width:100%;padding:0;background:#0a0f11;color:#fff}
 #show .info{position:absolute;inset:auto 0 0;padding:150px 48px 40px;background:linear-gradient(transparent,rgba(0,0,0,.72));display:grid;justify-items:start}
 #show b{font-size:130px;line-height:1;font-weight:700;letter-spacing:-.04em;font-variant-numeric:tabular-nums}#show small{font-size:40px;letter-spacing:0;margin-left:10px}
-#show .info span{font-size:34px;font-weight:600}#show .info i{font-style:normal;font-size:30px;font-weight:500;display:flex;align-items:center;gap:14px;margin-top:8px;max-width:100%}#show .info i:empty{display:none}
+#show .info span{font-size:calc(34px*var(--z));font-weight:600}#show .info i{font-style:normal;font-size:calc(30px*var(--z));font-weight:500;display:flex;align-items:center;gap:14px;margin-top:8px;max-width:100%}#show .info i:empty{display:none}
 #show em{flex:none;width:20px;height:20px;border-radius:50%;background:var(--c);box-shadow:0 0 0 2px #fff}#wall.sup #show{top:var(--bar)}
 /* The to-do card. It shares the column with the lights: each takes what it needs, and scrolls when both are long. */
 #side.both #home{flex:0 1 auto;min-height:168px;max-height:50%}#side.both #play{max-height:174px}#wall.sup #side.both #home{min-height:130px}
 #todo{flex:1 1 0;min-height:190px;background:var(--cd);border-radius:22px;padding:14px 16px 0;display:flex;flex-direction:column;overflow:hidden}#wall.sup #todo{min-height:130px}
-#wall .tdh{flex:none;display:flex;align-items:center;min-height:44px;margin-bottom:4px;font-size:24px;font-weight:700;letter-spacing:-.01em}.tdh span{margin-left:auto;font-size:17px;font-weight:600;letter-spacing:0;color:var(--mu)}
+#wall .tdh{flex:none;display:flex;align-items:center;min-height:44px;margin-bottom:4px;font-size:calc(24px*var(--z,1));font-weight:700;letter-spacing:-.01em}.tdh span{margin-left:auto;font-size:calc(17px*var(--z,1));font-weight:600;letter-spacing:0;color:var(--mu)}
 .tds{flex:1;min-height:0;overflow:auto;scrollbar-width:none;padding-bottom:12px}
 .tds section+section{margin-top:10px}
 section>h3{display:flex;align-items:center;gap:8px;margin:0 0 4px;font-size:calc(19px*var(--z,1));line-height:1.2;font-weight:600}section>h3::before{content:"";flex:none;width:16px;height:16px;border-radius:50%;background:var(--c)}section>h3 span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}section>h3 b{margin-left:auto;font-weight:600;font-variant-numeric:tabular-nums;color:var(--mu)}
@@ -116,11 +119,11 @@ section>h3{display:flex;align-items:center;gap:8px;margin:0 0 4px;font-size:calc
 /* Settings sheet on the wall. It covers the calendar but leaves the scene in view, so changes show live. */
 #set{position:absolute;inset:24px;z-index:2;background:var(--cd);color:var(--ik);border-radius:22px;display:grid;grid-template-columns:270px minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;overflow:hidden;--pg:var(--cd);--pi:var(--ik);--pm:var(--mu);--pl:var(--ln);--pa:var(--ac);--pt:var(--ai)}
 #set nav{padding:24px 16px;display:flex;flex-direction:column;gap:6px;border-right:2px solid var(--ln)}
-#set nav h2{font-size:30px;margin:0 0 14px 14px;line-height:1.1}
-#wall #set nav button{height:60px;border-radius:14px;padding:0 16px;font-size:22px;font-weight:600}
+#set nav h2{font-size:calc(30px*var(--z,1));margin:0 0 14px 14px;line-height:1.1}
+#wall #set nav button{height:60px;border-radius:14px;padding:0 16px;font-size:calc(22px*var(--z,1));font-weight:600}
 #wall #set nav button[aria-selected=true]{background:var(--ac);color:var(--ai)}
 #set .body{padding:26px 34px;overflow:auto}
-#set .foot{grid-column:1/-1;border-top:2px solid var(--ln);padding:16px 24px;display:flex;gap:12px;align-items:center;font-size:19px;color:var(--mu)}
+#set .foot{grid-column:1/-1;border-top:2px solid var(--ln);padding:16px 24px;display:flex;gap:12px;align-items:center;font-size:calc(19px*var(--z,1));color:var(--mu)}
 #set .foot span{margin-right:auto}
 #wall #set .b{min-height:58px;font-size:21px;padding:0 24px;border:2px solid var(--ln);text-align:center}
 #wall #set .b[aria-pressed=true],#wall #set .b.go{background:var(--ac);border-color:var(--ac);color:var(--ai)}
@@ -181,12 +184,12 @@ a[data-go]:not(.b){display:block;width:fit-content;padding:9px 0}
 #wall .day{display:block;width:100%;color:inherit;height:100%}
 .day{display:flex}#wall .day.today{background:color-mix(in srgb,var(--ac) 24%,var(--cd))}
 #wall .day{justify-content:flex-start;font-weight:400;text-align:left;align-self:stretch;display:flex;flex-direction:column}
-.ev.past,.bar.past{opacity:.55}.ev{flex:none}.more{white-space:nowrap;font-size:17px;font-weight:600;color:var(--mu);padding-left:6px}
-.empty{color:var(--mu);font-size:20px}
+.ev.past,.bar.past{opacity:.55}.ev{flex:none}.more{white-space:nowrap;font-size:calc(17px*var(--z,1));font-weight:600;color:var(--mu);padding-left:6px}
+.empty{color:var(--mu);font-size:calc(20px*var(--z,1))}
 /* ---------- Events over several days ----------
    Every heading has the same height, so the bars line up under all of them. The bars lie over the
    days in a grid with the same columns, and each day leaves empty lines (.lanes) where bars pass. */
-#days{--head:70px;--pad:8px;--side:6px;--bh:calc(21px*var(--z) + 14px)}#days.agenda{--head:74px;--pad:14px;--side:18px;--bh:calc(29px*var(--z) + 20px)}
+#days{--head:calc(56px*var(--z) + 14px);--pad:8px;--side:6px;--bh:calc(21px*var(--z) + 14px)}#days.agenda{--head:calc(60px*var(--z) + 14px);--pad:14px;--side:18px;--bh:calc(29px*var(--z) + 20px)}
 #days .day h3{height:var(--head);margin:0 0 8px;padding:7px 4px}#days .day.today h3{padding:7px 10px}
 .lanes{flex:none;height:calc(var(--k)*(var(--bh) + 7px))}
 .spans{grid-area:1/1/2/-1;z-index:1;pointer-events:none;display:grid;grid-template-columns:inherit;column-gap:inherit;row-gap:7px;grid-auto-rows:var(--bh);align-content:start;padding-top:calc(var(--pad) + var(--head) + 8px);overflow:hidden}
@@ -202,13 +205,13 @@ a[data-go]:not(.b){display:block;width:fit-content;padding:9px 0}
 .cam img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#15272d}
 .cam .none{position:absolute;inset:0;display:grid;place-items:center;background:#15272d;color:#c5d6da;font-size:18px}
 .cam span small{font-size:.8em;font-weight:500;opacity:.85;margin-left:8px}
-#wall .allc{border-radius:22px;background:var(--cd);color:var(--ik);font-size:20px;font-weight:700;text-align:center;line-height:1.2}
+#wall .allc{border-radius:22px;background:var(--cd);color:var(--ik);font-size:calc(20px*var(--z,1));font-weight:700;text-align:center;line-height:1.2}
 #live .grid{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:18px;width:1440px;margin-top:70px}
 #live .grid .cam{width:auto;height:var(--h)}
 #live .busy{position:absolute;top:36px;left:50%;translate:-50% 0;background:rgba(5,20,24,.8);color:#fff;font-size:22px;font-weight:600;border-radius:99px;padding:8px 22px}
 #live .sheet{background:var(--cd);color:var(--ik);border-radius:22px;padding:30px 36px;width:760px;max-height:760px;overflow:auto}
-#live .sheet h2{font-size:34px;margin:0 0 16px}#live .sheet .ev{font-size:24px;padding:14px 18px}#live .sheet .ev small{font-size:19px}
-#net{position:absolute;left:50%;bottom:14px;translate:-50% 0;z-index:5;background:#07303b;color:#fff;font-size:20px;font-weight:600;border-radius:99px;padding:10px 24px;box-shadow:0 0 0 2px #fff}
+#live .sheet h2{font-size:calc(34px*var(--z,1));margin:0 0 16px}#live .sheet .ev{font-size:calc(24px*var(--z,1));padding:14px 18px}#live .sheet .ev small{font-size:calc(19px*var(--z,1))}
+#net{position:absolute;left:50%;bottom:14px;translate:-50% 0;z-index:5;background:#07303b;color:#fff;font-size:calc(20px*var(--z,1));font-weight:600;border-radius:99px;padding:10px 24px;box-shadow:0 0 0 2px #fff}
 #net:empty{display:none}
 #phone .keys{grid-template-columns:repeat(3,minmax(0,84px))}#phone .keys button{height:60px;border:2px solid var(--pl);border-radius:14px;background:none;font-size:24px;font-weight:600}#phone .keys button.t{font-size:16px}
 #phone .dots i{border-color:var(--pi)}#phone .dots i.on{background:var(--pi)}
