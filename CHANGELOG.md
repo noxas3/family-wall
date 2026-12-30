@@ -1,5 +1,10 @@
 # What changed
 
+## 0.12.1
+
+- **Christmas tree:** its lights and star now stay on the tree when it bends in a thunderstorm or strong
+  wind. Before, the tree leaned out from under them.
+
 ## 0.12.0
 
 - **Google Calendar:** connect Google calendars next to Apple ones, under Family wall > Setup > Calendars.
