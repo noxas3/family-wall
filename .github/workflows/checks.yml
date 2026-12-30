@@ -32,6 +32,7 @@ jobs:
       - run: node tests/test_moon.mjs
       - run: node tests/test_spans.mjs
       - run: node tests/test_music.mjs
+      - run: node tests/test_todo.mjs
 
   hassfest:
     name: Home Assistant's own check
