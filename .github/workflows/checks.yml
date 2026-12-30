@@ -29,6 +29,7 @@ jobs:
       - run: python3 tests/test_logins.py
       - run: pip install aiohttp pillow       # Home Assistant brings these along by itself
       - run: python3 tests/test_photos.py
+      - run: python3 tests/test_google_photos.py
       - run: python3 tests/test_release.py
       - run: node tests/test_update.mjs
       - run: node tests/test_moon.mjs

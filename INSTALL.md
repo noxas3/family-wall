@@ -28,7 +28,7 @@ Home Assistant looks for new versions of Family Wall about every two days. **Che
 looks right away. Updates also appear under Settings in Home Assistant.
 
 **To go back to an older version:** open Family Wall in the Marketplace, choose to download it
-again, and pick the version. Before going back to a version older than 0.11.0, set Setup > Time zone to
+again, and pick the version. Before going back to a version older than 0.12.0, set Setup > Time zone to
 **Same as Home Assistant**, because older versions cannot read that choice.
 
 If you tried version 0.1, delete the `family_wall:` lines from configuration.yaml first.
@@ -225,6 +225,25 @@ This is optional. It shows the photos of one iCloud shared album, with no Apple 
   from arriving. The wall then keeps the photos it has, and Settings > Photos says what is wrong.
 - Upgrading an older album in iOS 27 can change its link. If photos stop arriving, connect the new link.
 - To remove everything from the home: Setup > Photo slideshow > Disconnect. The album in iCloud stays.
+
+### Google Photos (not available yet)
+
+Setup > Photos offers **Sign in with Google** once Google has approved Family Wall. The owner signs in on
+Google's own page and chooses the albums there. New photos in them follow by themselves.
+
+- Only the chosen albums are read. Google leaves out some pictures by itself, such as screenshots.
+- The sign-in key is kept in Home Assistant's storage, which is also in its backups. It is never shown on
+  a screen, and it only opens the albums chosen for this wall.
+- Disconnect, factory reset and deleting Family Wall all delete the copies and sign the wall out of Google.
+- **To test it before the approval:**
+  1. At [console.cloud.google.com](https://console.cloud.google.com), make a project and switch on the
+     **Google Photos Ambient API** in its API library.
+  2. Under **Google Auth Platform**, fill in the branding, choose **External**, and add your own Google
+     account as a test user.
+  3. Make a client of the type **TVs and Limited Input devices**.
+  4. Put its two values in a file named `family_wall_google.json` in Home Assistant's config folder,
+     then restart: `{"client_id": "...", "client_secret": "..."}`
+  5. Google ends test sign-ins after 7 days, so sign in again after that. Never put this file on GitHub.
 
 ## To-do lists
 
