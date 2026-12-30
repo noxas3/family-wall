@@ -58,7 +58,7 @@ from .support import HOURS, Support, SupportError
 _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "family_wall"
-VERSION = "0.10.0"  # Keep the same as manifest.json. The tests check this.
+VERSION = "0.10.1"  # Keep the same as manifest.json. The tests check this.
 NWS_URL = "https://api.weather.gov/alerts/active"
 POINT_URL = "https://api.weather.gov/points"  # Names the town nearest to the home
 ALERT_EVERY = timedelta(seconds=60)
@@ -125,6 +125,7 @@ class Wall:
             hass.async_add_executor_job,
             self.save,
             self.tell,
+            lambda: self.settings.get("photoCheck") == "day",  # Chosen in Settings > Photos
         )
 
     async def load(self) -> None:
@@ -166,7 +167,7 @@ class Wall:
         }
 
     async def check_photos(self, _now: Any = None) -> None:
-        """Look for new photos in the shared album, about once an hour."""
+        """Look for new photos in the shared album, if the chosen hour or day has passed."""
         await self.photos.check()
 
     @callback
@@ -727,6 +728,6 @@ async def ws_photos(hass, connection, msg) -> None:
         except PhotoError as err:
             connection.send_error(msg["id"], "not_connected", str(err))
             return
-        wall.photos.due = 0.0  # Do not wait for the next hourly look
+        wall.photos.look_soon()
         hass.async_create_background_task(wall.check_photos(), "family_wall_photos")
     connection.send_result(msg["id"], {"count": count})

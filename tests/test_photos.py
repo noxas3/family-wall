@@ -166,7 +166,7 @@ async def test_store():
     album = [P.Photo(k, f"https://cvws.icloud-content.com/{k}") for k in ("wide", "tall", "broken")]
     files = {"wide": picture(4000, 3000), "tall": picture(3000, 2000, turn=6), "broken": b"not a photo"}
     apple = Apple(None, lambda url: Reply(200, body=files[url.rsplit("/", 1)[1]]))
-    now, told, answer = [100.0], [], [None]
+    now, told, answer, daily = [100.0], [], [None], [False]
 
     async def read(_self, _link):
         if answer[0]:
@@ -182,7 +182,7 @@ async def test_store():
     real, P.Reader.album = P.Reader.album, read
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp) / "photos"
-        store = P.Photos(folder, lambda: apple, run, save, lambda: told.append(1))
+        store = P.Photos(folder, lambda: apple, run, save, lambda: told.append(1), lambda: daily[0])
         assert store.view() is None
         assert await store.connect(OLD) == 3
         await store.check(now[0])
@@ -206,9 +206,47 @@ async def test_store():
         assert apple.asked[before:] == ["https://cvws.icloud-content.com/broken"]
         assert store.ids == [tall, album[1].id] and {f.stem for f in folder.iterdir()} == set(store.ids)
 
+        # Once a day waits a day, and changing back to every hour counts at once
+        looks = []
+
+        async def count(_self, _link):
+            looks.append(1)
+            return "Wall", list(album)
+
+        P.Reader.album = count
+        daily[0] = True
+        start = now[0] + 601
+        await store.check(start + P.DAY - 1)
+        assert not looks and store.view()["daily"] is True
+        await store.check(start + P.DAY)
+        assert len(looks) == 1
+        await store.check(start + P.DAY + P.HOUR)
+        assert len(looks) == 1
+        daily[0] = False
+        await store.check(start + P.DAY + P.HOUR)
+        assert len(looks) == 2
+        # "Look now" does not wait, also when set to once a day
+        daily[0] = True
+        store.look_soon()
+        await store.check(start + P.DAY + P.HOUR + 1)
+        assert len(looks) == 3
+        # A photo that never opens is tried a few times, and then waits for the next regular look
+        files["bad"] = b"not a photo"
+        album.append(P.Photo("bad", "https://cvws.icloud-content.com/bad"))
+        store.look_soon()
+        clock = start + 2 * P.DAY
+        for _ in range(100):  # A little under 17 hours, asking every ten minutes as the wall does
+            await store.check(clock)
+            clock += 600
+        assert len(looks) == 3 + 1 + P.RETRIES
+        album.pop()
+        store.look_soon()
+        daily[0] = False
+        P.Reader.album = read
+
         # Apple is away: the photos stay, and the owner is told
         answer[0] = P.AWAY
-        await store.check(now[0] + 5000)
+        await store.check(clock)
         assert store.view()["problem"] == P.TRYING and len(store.ids) == 2
         # A restart keeps them too
         again = P.Photos(folder, lambda: apple, run, save, lambda: None)
@@ -227,7 +265,7 @@ async def test_store():
 
         apple._get = slow
         await store.connect(OLD)
-        await store.check(now[0] + 9000)
+        await store.check(clock + 9000)
         await store.forget()
         assert not folder.exists() and store.ids == []
     P.Reader.album = real
