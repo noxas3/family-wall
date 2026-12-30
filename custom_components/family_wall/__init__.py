@@ -10,6 +10,7 @@ What this file does:
      the trees and grass on the wall match the season outside. See season.py.
   5. Switches the installer's own login on and off, when the household says so. See support.py.
   6. Notices new logins, and keeps those made during support access off. See logins.py.
+  7. Keeps small copies of the photos in an iCloud shared album, for the slideshow. See photos.py.
 
 Apple and Blink passwords never come through this file. The setup page hands them
 straight to Home Assistant's own CalDAV and Blink integrations.
@@ -24,10 +25,12 @@ import json
 import logging
 from pathlib import Path
 import secrets
+import shutil
 import time
 from typing import Any
 
 import aiohttp
+from aiohttp import web
 
 try:  # Newer Home Assistant versions
     import probatio as vol
@@ -36,7 +39,7 @@ except ImportError:  # Older versions
 
 from homeassistant.auth import EVENT_USER_ADDED, EVENT_USER_REMOVED, EVENT_USER_UPDATED
 from homeassistant.components import frontend, panel_custom, websocket_api
-from homeassistant.components.http import StaticPathConfig
+from homeassistant.components.http import HomeAssistantView, StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
@@ -48,13 +51,14 @@ from homeassistant.util import dt as dt_util
 
 from .alerts import parse_alerts
 from .logins import HELD, OFF, LoginError, Logins
+from .photos import PhotoError, Photos
 from .season import plants
 from .support import HOURS, Support, SupportError
 
 _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "family_wall"
-VERSION = "0.8.0"  # Keep the same as manifest.json. The tests check this.
+VERSION = "0.10.0"  # Keep the same as manifest.json. The tests check this.
 NWS_URL = "https://api.weather.gov/alerts/active"
 POINT_URL = "https://api.weather.gov/points"  # Names the town nearest to the home
 ALERT_EVERY = timedelta(seconds=60)
@@ -85,6 +89,7 @@ SETUP_SCHEMA = vol.Schema(
     }
 )
 
+PHOTOS_EVERY = timedelta(minutes=10)  # photos.py decides if it is really time to look
 SUPPORT_EVERY = timedelta(seconds=2)  # How soon the banner notices support signing in
 UNLOCK_FOR = 600  # Seconds the wall may change the PIN after it was entered
 
@@ -114,6 +119,13 @@ class Wall:
         self.waking: asyncio.Task[None] | None = None
         self.support = Support(hass.auth, self.save)
         self.logins = Logins(hass.auth, self.save)
+        self.photos = Photos(
+            Path(hass.config.path(".cache", DOMAIN, "photos")),
+            lambda: async_get_clientsession(hass),
+            hass.async_add_executor_job,
+            self.save,
+            self.tell,
+        )
 
     async def load(self) -> None:
         saved = await self.store.async_load() or {}
@@ -122,6 +134,7 @@ class Wall:
         self.pin = saved.get("pin")
         self.support.load(saved.get("support"))
         self.logins.load(saved.get("logins"))
+        self.photos.load(saved.get("photos"))
 
     async def save(self) -> None:
         await self.store.async_save(
@@ -131,11 +144,12 @@ class Wall:
                 "pin": self.pin,
                 "support": self.support.saved(),
                 "logins": self.logins.saved(),
+                "photos": self.photos.saved(),
             }
         )
 
     def snapshot(self) -> dict[str, Any]:
-        """What each open screen needs to know. Never includes the PIN."""
+        """What each open screen needs to know. Never includes the PIN or the album link."""
         return {
             "setup": self.setup,
             "settings": self.settings,
@@ -145,10 +159,15 @@ class Wall:
             "season": self.season,
             "support": self.support.view(),
             "logins": self.logins.view(),
+            "photos": self.photos.view(),
             "version": VERSION,  # Lets an open screen notice an update and reload itself
             "alerts_ok": not self.alerts_on
             or time.monotonic() - self.last_good < ALERT_STALE,
         }
+
+    async def check_photos(self, _now: Any = None) -> None:
+        """Look for new photos in the shared album, about once an hour."""
+        await self.photos.check()
 
     @callback
     def watch_kiosk(self) -> None:
@@ -336,9 +355,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if DOMAIN not in hass.data:  # These can only be added once per restart
         for command in (
             ws_subscribe, ws_save, ws_setup, ws_place, ws_pin, ws_reset,
-            ws_support, ws_support_login, ws_login,
+            ws_support, ws_support_login, ws_login, ws_photos,
         ):
             websocket_api.async_register_command(hass, command)
+        hass.http.register_view(PhotoView())
         files = Path(__file__).parent / "frontend"
         await hass.http.async_register_static_paths(
             [
@@ -366,6 +386,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(
         async_track_time_interval(hass, wall.check_support, SUPPORT_EVERY)
     )
+    entry.async_on_unload(
+        async_track_time_interval(hass, wall.check_photos, PHOTOS_EVERY)
+    )
+    entry.async_create_background_task(hass, wall.check_photos(), "family_wall_photos")
     entry.async_on_unload(hass.bus.async_listen(EVENT_USER_ADDED, wall.login_added))
     for event in (EVENT_USER_UPDATED, EVENT_USER_REMOVED):
         entry.async_on_unload(hass.bus.async_listen(event, wall.login_changed))
@@ -389,6 +413,9 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Forget the setup and choices when the owner deletes Family Wall."""
     await Store(hass, 1, DOMAIN).async_remove()
     await Store(hass, 1, f"{DOMAIN}_temps").async_remove()
+    await hass.async_add_executor_job(
+        shutil.rmtree, hass.config.path(".cache", DOMAIN), True
+    )
 
 
 @websocket_api.websocket_command({vol.Required("type"): "family_wall/subscribe"})
@@ -492,7 +519,7 @@ async def ws_place(hass, connection, msg) -> None:
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_reset(hass, connection, msg) -> None:
-    """Forget the setup, choices and PIN. Owner only.
+    """Forget the setup, choices, PIN and photos. Owner only.
 
     The wall's own login is kept, so the screen shows a waiting page and starts
     again by itself after the next setup. The support login is kept too, switched off.
@@ -500,6 +527,7 @@ async def ws_reset(hass, connection, msg) -> None:
     wall: Wall = hass.data[DOMAIN]
     await wall.logins.check(wall.support.until is not None)
     await wall.support.stop()
+    await wall.photos.forget()  # The next family must never see these
     async with wall.pin_lock:
         wall.setup = SETUP_SCHEMA({"wall_user": wall.setup["wall_user"]})
         wall.settings, wall.pin = {}, None
@@ -658,3 +686,47 @@ async def ws_login(hass, connection, msg) -> None:
         return
     wall.tell()
     connection.send_result(msg["id"])
+
+
+class PhotoView(HomeAssistantView):
+    """Hands one slideshow photo to a screen that is signed in to Home Assistant."""
+
+    url = "/api/family_wall/photo/{photo_id}"
+    name = "api:family_wall:photo"
+
+    async def get(self, request: web.Request, photo_id: str) -> web.StreamResponse:
+        """Send the photo. Only names in the album's list are accepted, so no other file can be read."""
+        wall: Wall = request.app["hass"].data[DOMAIN]
+        path = wall.photos.path(photo_id)
+        if path is None or not await wall.hass.async_add_executor_job(path.is_file):
+            return web.Response(status=404)
+        return web.FileResponse(
+            path, headers={"Content-Type": "image/jpeg", "Cache-Control": "private, no-store"}
+        )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "family_wall/photos",
+        vol.Required("action"): vol.In(["connect", "check", "forget"]),
+        vol.Optional("link"): vol.All(cv.string, vol.Length(max=300)),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_photos(hass, connection, msg) -> None:
+    """Choose the shared album for the slideshow, look for new photos now, or stop using it."""
+    wall: Wall = hass.data[DOMAIN]
+    count = None
+    if msg["action"] == "forget":
+        await wall.photos.forget()
+    else:
+        try:
+            if msg["action"] == "connect":
+                count = await wall.photos.connect(msg.get("link", ""))
+        except PhotoError as err:
+            connection.send_error(msg["id"], "not_connected", str(err))
+            return
+        wall.photos.due = 0.0  # Do not wait for the next hourly look
+        hass.async_create_background_task(wall.check_photos(), "family_wall_photos")
+    connection.send_result(msg["id"], {"count": count})

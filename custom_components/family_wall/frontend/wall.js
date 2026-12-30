@@ -8,6 +8,7 @@
      api       save(settings), toggle(id), allOff(ids), snapshot(id), checkPin(pin),
                setPin(pin or null), pinHint (optional text),
                music(ids, play) plays or pauses HomePods, volume(ids, up) makes them louder or softer,
+               photo(id) gives the address of one slideshow photo, loaded into memory,
                watch(id or null) when a camera is opened or closed,
                phoneLink() gives the address for the QR code,
                update {check(), install(), restart()} for the owner,
@@ -22,6 +23,7 @@ import { COND, createScene } from './scene.js';
 import { moonPhase } from './moon.js';
 import { spanBars, lateNight } from './spans.js';
 import { nowPlaying } from './music.js';
+import { createShow, nextEvent } from './photos.js';
 import { supportBar, supportPage, loginBar, loginList } from './support.js';
 
 export const EMPTY = {
@@ -35,6 +37,7 @@ export const EMPTY = {
   rooms: [],                             // {name, items:[{id, name, icon:'bulb'|'plug', on, ok}]}
   cams: [],                              // {id, name, src or art, when: Date|null, still: true/false}
   pods: [],                              // the HomePods, see findHomePods in music.js. Empty: no card.
+  photos: null,                          // the slideshow's album: {title, ids, problem, busy}. null: none connected.
   update: null,                          // see readUpdate in update.js. Owner only.
   support: null,                         // see support.js. mine: true when support is the one looking
   logins: [], owner: false,              // new logins: {id, name, admin, state}. owner: this person can decide
@@ -42,8 +45,9 @@ export const EMPTY = {
 
 /* ---------- Homeowner choices and their starting values ---------- */
 export const DEFAULTS = { look:'coast', custom:null, scene:'shore', fx:'full', view:'week', side:'left', text:'normal', clock:'h12', title:'Family calendar',
-  panels:{ weather:true, home:true, music:true }, camView:'tiles', hidden:[], favs:[], seasons:true, holidays:true, holOff:['hanukkah','lunar','eid'], takeover:true, sleep:true, from:22, to:6, people:{} };
-export const OPT = { camView:{tiles:'Pictures',button:'Button only',off:'Off'}, fx:{full:'Dramatic',calm:'Calm'}, scene:{shore:'Shore',hills:'Hills',peaks:'Mountains',forest:'Forest',prairie:'Prairie',desert:'Desert',bayou:'Bayou',jungle:'Jungle',polar:'Polar'}, view:{week:'Week',today:'Today and tomorrow'}, side:{left:'Left',right:'Right'}, text:{normal:'Normal',large:'Large'}, clock:{h12:'12 hour',h24:'24 hour'} };
+  panels:{ weather:true, home:true, music:true, photos:true }, photoIdle:'m5', photoEvery:'s30', camView:'tiles', hidden:[], favs:[], seasons:true, holidays:true, holOff:['hanukkah','lunar','eid'], takeover:true, sleep:true, from:22, to:6, people:{} };
+export const OPT = { photoIdle:{off:'Never',m2:'2 minutes',m5:'5 minutes',m15:'15 minutes',m30:'30 minutes'}, photoEvery:{s15:'15 seconds',s30:'30 seconds',m1:'1 minute',m5:'5 minutes'}, camView:{tiles:'Pictures',button:'Button only',off:'Off'}, fx:{full:'Dramatic',calm:'Calm'}, scene:{shore:'Shore',hills:'Hills',peaks:'Mountains',forest:'Forest',prairie:'Prairie',desert:'Desert',bayou:'Bayou',jungle:'Jungle',polar:'Polar'}, view:{week:'Week',today:'Today and tomorrow'}, side:{left:'Left',right:'Right'}, text:{normal:'Normal',large:'Large'}, clock:{h12:'12 hour',h24:'24 hour'} };
+const seconds = v => +v.slice(1) * (v[0] === 'm' ? 60 : 1);       // turns the choices above into seconds: s30 is 30, m5 is 300
 const PANELS = { weather:'Weather', home:'Smart home', music:'Now playing on HomePod' };
 const LOOKS={coast:['Coast','#0b5f73','#ff7a59'],meadow:['Meadow','#2f7d4a','#ffd24a'],dusk:['Dusk','#38204e','#ffb35c'],night:['Night','#101815','#9be0b0'],custom:['Custom']};
 
@@ -88,9 +92,10 @@ const HTML = `
   <section id="scene" aria-label="Clock and weather"><canvas id="sky" width="410" height="900" aria-hidden="true"></canvas><div id="clock"></div><div id="alert" role="alert" hidden></div><div id="wx"></div><button id="grow" aria-label="Show weather full screen"></button></section>
   <section id="main">
     <div id="cal"><header><h2 id="fam"></h2><div id="legend"></div><button id="gear" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6.500"/><circle cx="12" cy="12" r="2.200"/><path d="M12 2v3.500M12 18.500V22M2 12h3.500M18.500 12H22M4.930 4.930L7.400 7.400M16.600 16.600l2.470 2.470M4.930 19.070L7.400 16.600M16.600 7.400l2.470-2.470"/></svg></button></header><div id="days"></div></div>
-    <div id="side"><div id="home"></div><div id="play" role="group" aria-label="Now playing"></div></div><div id="cams"></div>
+    <div id="side"><button id="pics" aria-label="Show photos full screen"><div class="frames"></div><span hidden></span></button><div id="home"></div><div id="play" role="group" aria-label="Now playing"></div></div><div id="cams"></div>
     <div id="set" role="dialog" aria-label="Settings" hidden></div>
   </section>
+  <button id="show" hidden aria-label="Back to the wall"><div class="frames"></div><div class="info"><b></b><span></span><i></i></div></button>
   <div id="live" hidden></div><div id="flash"></div><div id="net" role="status"></div>
   <button id="sleep" hidden aria-label="Wake the screen"></button>
 </div></div></div>
@@ -163,6 +168,7 @@ export function createWall(host, api, mode = 'wall') {
   let pad = null;                          // PIN pad: {mode:'enter'|'new', digits, msg} or null
   let overlay = null;                      // {type:'cam', id, busy} | {type:'all'} | {type:'day', date} or null
   let full = false, fullTimer = 0, takeover = null, seenAlert = null, wasFull = false;   // wasFull: someone had opened the weather before the alert did
+  let showing = false, touched = Date.now();   // is the slideshow filling the screen, and when was the wall last touched
   let awakeUntil = 0, lastDay = new Date().getDate();
 
   /* ---------- Which colors to use right now ---------- */
@@ -188,17 +194,42 @@ export function createWall(host, api, mode = 'wall') {
     $('clock').innerHTML = `<b class="${a.length > 4 ? 'long' : ''}">${a}${b ? `<small>${b}</small>` : ''}</b><span>${now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</span>`;
     $('sleep').innerHTML = `${a}<small>Tap to wake</small>`;
     $('sleep').hidden = !(night() || host.previewNight);
+    slides(now);
     if (now.getDate() !== lastDay) { lastDay = now.getDate(); draw(); }          // move "Today" at midnight
+  };
+
+  /* ---------- Photo slideshow ----------
+     The photos show in a card. When nobody has touched the wall for a while they fill the screen, until the
+     next touch. A weather alert, the night screen, settings and an open camera always come first. */
+  const show = mode === 'wall' && api.photo ? createShow(api.photo) : null;
+  const pictures = () => S.panels.photos || S.photoIdle !== 'off' ? D.photos?.ids || [] : [];
+  const showOff = () => { if (showing) { showing = false; $('show').hidden = true; } };
+  const slides = now => {
+    if (!show) return;
+    const ids = pictures(), blocked = !ids.length || !!D.alert || !!takeover || open || !!overlay || !$('sleep').hidden;
+    if (blocked) showOff();
+    else if (!showing && !full && S.photoIdle !== 'off' && now - touched > seconds(S.photoIdle) * 1000) showing = true;
+    $('show').hidden = !showing;
+    if (showing) {
+      const [a, b] = clockText(now), e = nextEvent(D.events, now, filter), box = $('show').querySelector('.info');
+      put(box.children[0], `${a}${b ? `<small>${b}</small>` : ''}`);
+      put(box.children[1], `${now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}${D.wx ? ` · ${esc(D.wx.t)}°` : ''}`);
+      put(box.children[2], e ? `<em style="--c:${esc(people().find(p => p.id === e.p)?.color || '#446')}"></em>${same(e.start, now) ? '' : 'Tomorrow '}${at(e.start)}, ${esc(e.title)}` : '');
+    }
+    // Load nothing while no one can see it
+    const card = $('pics'), hidden = card.hidden || full || !!overlay || !$('sleep').hidden;
+    show.tick(showing ? $('show').firstChild : hidden ? null : card.firstChild, ids, seconds(S.photoEvery));
   };
 
   /* ---------- The animated weather ---------- */
   const scene = mode === 'wall' ? createScene({ canvas: $('sky'), wall: $('wall'), clock: $('clock'), flash: $('flash') },
-    () => ({ cond: takeover || D.cond, phase: D.phase, fx: S.fx, scene: holiday() || S.scene, candles: candles(), moon: moonPhase(new Date()), south: D.south, mph: D.mph, season: S.seasons && !holiday() ? D.season : null, paused: !$('sleep').hidden || (!full && !!overlay) })) : null;
+    () => ({ cond: takeover || D.cond, phase: D.phase, fx: S.fx, scene: holiday() || S.scene, candles: candles(), moon: moonPhase(new Date()), south: D.south, mph: D.mph, season: S.seasons && !holiday() ? D.season : null, paused: showing || !$('sleep').hidden || (!full && !!overlay) })) : null;
   const grow = on => { clearTimeout(fullTimer); if (!scene || (full === on && !takeover)) return; if (!on) takeover = null; full = on; $('wall').classList.toggle('full', on); $('grow').setAttribute('aria-label', on ? 'Back to calendar' : 'Show weather full screen'); scene.refresh(); scene.size(on ? 1600 : 410); };
   const alarm = () => {                    // a new severe alert takes over the screen for nine seconds
     const a = D.alert;
     if (takeover && a?.scene !== takeover) takeover = a?.scene || null;             // the storm ended or changed: show the real weather at once
     if (!a) { seenAlert = null; return; }
+    showOff();                             // an alert is never hidden behind photos
     if (a.id === seenAlert) return; seenAlert = a.id;
     if (!a.scene) return;
     awakeUntil = Date.now() + 600000;      // wake a sleeping screen for ten minutes
@@ -263,10 +294,14 @@ export function createWall(host, api, mode = 'wall') {
     // Lights and outlets
     const rooms = D.rooms.map(r => ({ ...r, items: r.items.filter(d => shown(d.id)) })).filter(r => r.items.length), y = $('rooms')?.scrollTop || 0;
     const lights = pn.home && rooms.length > 0;      // with no lights to show, the calendar gets the space
-    $('home').hidden = !lights; $('main').classList.toggle('nohome', !lights);
+    $('home').hidden = !lights;
     put($('home'), rooms.length ? `<div id="rooms">${rooms.map(r => `<h3>${esc(r.name)}</h3>${r.items.map(d => `<button class="dev${d.on ? ' on' : ''}${d.ok ? '' : ' gone'}" data-dev="${esc(d.id)}" aria-pressed="${d.on}"${d.ok ? '' : ' disabled'}>${IC[d.icon]}<span>${esc(d.name)}</span><i>${d.ok ? d.on ? 'On' : 'Off' : 'Offline'}</i></button>`).join('')}`).join('')}</div><button id="off">All off</button>` : '<p class="empty">Lights and outlets appear here once they are chosen in setup.</p>');
     if ($('rooms')) $('rooms').scrollTop = y;
-    const music = drawMusic(); $('side').hidden = !lights && !music;     // under the lights, or a strip under the calendar when there are none
+    // The photo card. It keeps the column on the right open, also in a home with no lights to show.
+    const album = pn.photos && !!show && !!D.photos, column = lights || album;
+    $('pics').hidden = !album; $('main').classList.toggle('nohome', !column); $('side').classList.toggle('solo', album && !lights);
+    if (album) { const say = $('pics').lastChild, none = !D.photos.ids.length; say.hidden = !none; if (none) say.textContent = D.photos.problem ? 'Photos are not available. See Settings, then Photos.' : D.photos.busy ? 'Getting your photos…' : 'No photos in the album yet'; }
+    const music = drawMusic(); $('side').hidden = !column && !music;     // under the lights, or a strip under the calendar when there is no column
     // Three favorite cameras, plus a button when there are more
     const f = favs(), more = cams().length > f.length;
     const bar = S.camView === 'button';     // one slim button instead of pictures
@@ -274,7 +309,7 @@ export function createWall(host, api, mode = 'wall') {
     $('cams').style.gridTemplateColumns = bar ? '1fr' : `repeat(${f.length || 1},minmax(0,1fr))${more ? ' 150px' : ''}`;
     put($('cams'), bar ? `<button class="allc" data-act="allcams">${IC.cam}Show cameras</button>` : f.map(c => camHtml(c)).join('') + (more ? `<button class="allc" data-act="allcams">All ${cams().length} cameras</button>` : ''));
     drawBar();                             // before measuring, because the bar makes the calendar shorter
-    const layout = [$('wall').className, box.shownHtml, big, lights, bar, $('cams').hidden, !lights && music && $('play').shownHtml].join('|');
+    const layout = [$('wall').className, box.shownHtml, big, lights, bar, $('cams').hidden, column, !column && music && $('play').shownHtml].join('|');
     if (box.fitted !== layout) { box.fitted = layout; fitDays(box); }
     drawOverlay(); sheet();
   };
@@ -328,6 +363,10 @@ export function createWall(host, api, mode = 'wall') {
     look: ['Appearance', () => grp('Holiday themes', `<div class="list">${sw('data-bool="holidays"', S.holidays, 'Use holiday themes')}</div>${S.holidays ? `<button class="b" data-act="hols" aria-expanded="${pickHols}">${pickHols ? 'Hide the list' : 'Choose holidays'}</button>${pickHols ? `<div class="list">${Object.entries(HOLIDAYS).map(([k, x]) => sw(`data-hol="${k}"`, !S.holOff.includes(k), x.n)).join('')}</div>` : ''}` : ''}`, holiday() ? `The ${HOLIDAYS[holiday()].n} theme is showing. Your own colors and scene come back when it is over, or when you switch this off.` : 'Each holiday brings its own colors and scene for the day. The weather still shows.') + grp('Colors', `<div class="row">${Object.entries(LOOKS).map(([k, v]) => { if (k === 'custom') v = ['Custom', S.custom?.bg || '#8a2b52', S.custom?.ac || '#6ea8ff']; return `<button class="b sw" data-set="look" data-v="${k}" aria-pressed="${S.look === k}" style="--a:${v[1]};--z2:${v[2]}">${v[0]}</button>`; }).join('')}</div>`) + custom() + grp('Scene', seg('scene', OPT.scene)) + grp('Seasons', `<div class="list">${sw('data-bool="seasons"', S.seasons, 'Follow the seasons')}</div>`, plantsNow()) + grp('Text size', seg('text', OPT.text)) + grp('Clock', seg('clock', OPT.clock)) + grp('Clock and weather side', seg('side', OPT.side))],
     cal: ['Calendar', () => grp('Title', `<input class="in" id="in-title" data-in="title" aria-label="Calendar title" maxlength="28" value="${esc(S.title)}">`) + grp('Show', seg('view', OPT.view)) + grp('People', people().map((p, i) => `<div class="per"><input type="color" id="in-c${i}" data-in="c" data-p="${esc(p.id)}" aria-label="Color for ${esc(p.name)}" value="${esc(p.color)}"><input class="in" id="in-n${i}" data-in="n" data-p="${esc(p.id)}" aria-label="Name of person ${i + 1}" maxlength="12" value="${esc(p.name)}"></div>`).join(''), 'Events are added and changed in Apple Calendar as usual.')],
     home: ['Devices', () => { const f = favs().map(c => c.id); return grp('Panels', `<div class="list">${Object.entries(PANELS).filter(([k]) => k !== 'music' || D.pods.length).map(([k, t]) => sw(`data-panel="${k}"`, S.panels[k], t)).join('')}</div>`) + (D.pods.length > 1 && S.panels.music ? grp('HomePods to include', `<div class="list">${D.pods.map(p => sw(`data-hide="${esc(p.id)}"`, shown(p.id), p.name)).join('')}</div>`, 'The card shows what these are playing.') : '') + (D.cams.length ? grp('Cameras on the main screen', seg('camView', OPT.camView), 'Button only shows a Show cameras button. Tap it to see them all.') : '') + (D.rooms.length ? grp('Lights and outlets on the wall', `<div class="list">${D.rooms.map(r => r.items.map(d => sw(`data-hide="${esc(d.id)}"`, shown(d.id), d.name, r.name)).join('')).join('')}</div>`, 'Hiding something here only removes its button. It still works.') + grp('Rooms', api.openSetup ? '<button class="b" data-act="rooms">Change rooms</button>' : '', api.openSetup ? 'Pick a room under each light, or add a new room.' : 'To move a light to another room, open Family wall on a phone signed in as the owner, then Devices, then Change rooms. The code under Setup opens it.') : '') + (D.cams.length ? (S.camView === 'tiles' ? grp('Favorite cameras', `<div class="row">${cams().map(c => `<button class="b" data-fav="${esc(c.id)}" aria-pressed="${f.includes(c.id)}">${esc(c.name)}</button>`).join('')}</div>`, 'Up to three show under the calendar. The rest are under All cameras.') : '') + grp('Which cameras to include', `<div class="list">${D.cams.map(c => sw(`data-hide="${esc(c.id)}"`, shown(c.id), c.name)).join('')}</div>`, 'Hidden cameras keep working in their own app.') : ''); }],
+    pics: ['Photos', () => { const a = D.photos, n = a?.ids.length;
+      const change = api.openSetup ? `<button class="b" data-act="pics">${a ? 'Change the album' : 'Connect an album'}</button>` : '';
+      if (!a) return grp('Photo slideshow', change, api.openSetup ? 'Shows the photos of an iCloud shared album on the wall.' : 'To show photos from an iCloud shared album, open Family wall on a phone signed in as the owner, then Photos.');
+      return grp('On the main screen', `<div class="list">${sw('data-panel="photos"', S.panels.photos, 'Show the photo card')}</div>`, 'Tap the card to fill the screen with photos.') + grp('Fill the screen when nobody has touched the wall for', seg('photoIdle', OPT.photoIdle), 'Touch the screen to go back. Storm alerts and the night screen come first.') + grp('Change the photo every', seg('photoEvery', OPT.photoEvery)) + grp('Album', change, `${a.title ? `${esc(a.title)}: ` : ''}${n} ${n === 1 ? 'photo' : 'photos'} on the wall. ${a.problem ? esc(a.problem) : a.busy ? 'Getting more now.' : 'New ones appear within about an hour.'}`); }],
     wx: ['Weather', () => grp('Animation', seg('fx', OPT.fx), 'Calm slows the motion and removes lightning flashes.') + grp('Severe weather', `<div class="list">${sw('data-bool="takeover"', S.takeover, 'Fill the screen when an alert starts')}</div>`, 'Red alert boxes always show. Keep phone alerts and a weather radio too, because this screen can miss a warning.')],
     sleep: ['Sleep', () => grp('Night screen', `<div class="list">${sw('data-bool="sleep"', S.sleep, 'Dim the screen at night')}</div>`) + (S.sleep ? `<div class="per2">${hours('from', 'Dim at', 18, 23)}${hours('to', 'Brighten at', 4, 10)}</div>` : '') + grp('', '', 'Touch the screen at any time to wake it.')],
     lock: ['Lock and reset', () => pad?.mode === 'new' ? padHtml() : grp('Settings PIN', `<div class="list">${sw('data-act="lock"', locked, 'Ask for a PIN on the wall')}</div>`, 'This keeps children and guests out of settings. Lights and the calendar still work without it.') + grp('Start over', '<button class="b" data-act="reset">Reset display settings</button>', 'Puts back the original look and layout. Calendars, lights and cameras stay connected.') + grp('Factory reset', api.openSetup ? '<button class="b" data-act="factory">Factory reset…</button>' : '', api.openSetup ? 'Erases the whole setup, for a new family or a fresh start. You choose what to erase on the next page.' : 'To erase everything, open Family wall on a phone signed in as the owner, then Lock and reset. The code under Setup opens it.')],
@@ -410,7 +449,7 @@ export function createWall(host, api, mode = 'wall') {
 
   /* ---------- Taps ----------
      Redrawing under a finger would throw the tap away, so redraws wait until it lifts (two seconds at most) */
-  const down = e => { if (e.target.matches?.('input,select')) return;       // sliders show their effect while they move
+  const down = e => { touched = Date.now(); if (e.target.matches?.('input,select')) return;       // sliders show their effect while they move
     clearTimeout(held); held = setTimeout(lift, 2000); };
   const up = () => { if (held) { clearTimeout(held); held = setTimeout(lift, 60); } };       // the click arrives just after the finger lifts
   const lift = () => { clearTimeout(held); held = 0; if (owed) { owed = false; draw(); } };
@@ -429,10 +468,11 @@ export function createWall(host, api, mode = 'wall') {
   const onClick = e => {
     clearTimeout(held); held = 0;          // the tap has arrived, so drawing can go on
     setTimeout(lift);
-    const asleep = !$('sleep').hidden; wake();
+    touched = Date.now(); const asleep = !$('sleep').hidden; wake();
     const t = e.target.closest('button'); if (!t) return;
     if (asleep && !t.closest('.supbar')) { host.previewNight = false; tick(); return; }                    // the first touch only wakes the screen
     const d = t.dataset, area = t.closest('#set') ? '#set ' : t.closest('#ph') ? '#ph ' : '', back = q => root.querySelector(area + q)?.focus({ preventScroll: true });
+    if (showing) { showOff(); scene.refresh(); return; }                                                   // the first touch only brings the wall back
     if (root.activeElement?.matches('input,select')) root.activeElement.blur();       // so the page can redraw after a slider or text box was used
     if (d.login) doLogin(d.login, d.keep === '1');
     else if (d.act === 'logins') openSet('support');
@@ -440,7 +480,7 @@ export function createWall(host, api, mode = 'wall') {
     else if (d.hol) { S.holOff = S.holOff.includes(d.hol) ? S.holOff.filter(x => x !== d.hol) : [...S.holOff, d.hol]; change(); back(`[data-hol="${d.hol}"]`); }
     else if (d.cust) { S.custom = { ...S.custom, [d.cust]: d.v }; change(); back(`[data-cust="${d.cust}"][data-v="${d.v}"]`); }
     else if (d.set) { if (d.v === 'custom' && !S.custom) S.custom = { bg: LOOKS[S.look][1], ac: LOOKS[S.look][2], card: ['dusk', 'night'].includes(S.look) ? 'dark' : 'light' };   // start from the current colors
-      S[d.set] = d.v; change(); back(`[data-set="${d.set}"][data-v="${d.v}"]`); }
+      S[d.set] = d.v; if (d.set === 'photoEvery') show?.hurry(seconds(d.v)); change(); back(`[data-set="${d.set}"][data-v="${d.v}"]`); }
     else if (d.panel) { S.panels = { ...S.panels, [d.panel]: !S.panels[d.panel] }; change(); back(`[data-panel="${d.panel}"]`); }
     else if (d.hide) { S.hidden = shown(d.hide) ? [...S.hidden, d.hide] : S.hidden.filter(x => x !== d.hide); change(); back(`[data-hide="${CSSesc(d.hide)}"]`); }
     else if (d.fav) { const f = favs().map(c => c.id); S.favs = f.includes(d.fav) ? (f.length > 1 ? f.filter(x => x !== d.fav) : f) : [...f, d.fav].slice(-3); change(); back(`[data-fav="${CSSesc(d.fav)}"]`); }
@@ -451,12 +491,13 @@ export function createWall(host, api, mode = 'wall') {
     else if (d.act === 'lock') { if (locked) tell(api.setPin(null)); else { pad = { mode: 'new', digits: '' }; draw(); } }
     else if (d.act === 'hols') { pickHols = !pickHols; draw(); back('[data-act=hols]'); }
     else if (d.setupStep) { if (open) closeSet(); api.openSetup(d.setupStep); }
-    else if (d.act === 'setup' || d.act === 'factory' || d.act === 'rooms' || d.act === 'support') { if (open) closeSet(); api.openSetup({ factory: 'reset', rooms: 'dev', support: 'sup' }[d.act]); }
+    else if (d.act === 'setup' || d.act === 'factory' || d.act === 'rooms' || d.act === 'pics' || d.act === 'support') { if (open) closeSet(); api.openSetup({ factory: 'reset', rooms: 'dev', pics: 'pics', support: 'sup' }[d.act]); }
     else if (d.act?.startsWith('up')) doUpdate(d.act.slice(2));       // upcheck, upinstall, uprestart
     else if (d.act === 'close') closeSet();
     else if (d.act === 'undo') { S = { ...structuredClone(DEFAULTS), ...JSON.parse(before) }; change(); }
     else if (d.act === 'reset') { if (d.sure) { S = structuredClone(DEFAULTS); filter = new Set(); change(); } else { d.sure = 1; t.textContent = 'Tap again to reset'; } }
     else if (d.act === 'allcams') { const c = cams(); if (c.length === 1) openCam(c[0].id); else { overlay = { type: 'all' }; drawOverlay(); $('shut')?.focus({ preventScroll: true }); } }
+    else if (t.id === 'pics') { if (pictures().length && !D.alert) { grow(false); showing = true; tick(); } }
     else if (t.id === 'gear') openSet();
     else if (d.music) tell(api.music(d.music.split(','), d.play === '1'));
     else if (d.vol) tell(api.volume(d.vol.split(','), d.up === '1'));
@@ -472,6 +513,7 @@ export function createWall(host, api, mode = 'wall') {
   const tell = job => job?.catch?.(() => { $('net').textContent = 'That did not work. Try again in a moment.'; });
   const CSSesc = s => s.replace(/["\\]/g, '\\$&');
   const onInput = e => {
+    touched = Date.now();
     if (e.target.dataset.tone) {
       const [k, part] = e.target.dataset.tone.split(':'), v = e.target.value, c = S.custom?.[k]; if (!c) return; wake(); let [H, s, l] = toHsl(c);
       if (part === 'h') { H = +v; s = Math.max(s, .45); l = Math.min(.8, Math.max(.12, l)); } if (part === 'l') l = v / 100;
@@ -492,7 +534,7 @@ export function createWall(host, api, mode = 'wall') {
     /* Hand over fresh data. Settings from elsewhere are ignored while a change here is still being saved. */
     update(data, settings, isLocked) { D = { ...EMPTY, ...data }; if (settings && !saving) S = tidy(settings); locked = !!isLocked; if (job === 'restart') { if (!D.online) away = true; else if (away) { job = ''; away = false; } } if (scene) alarm(); draw(); },
     openSettings: () => openSet(),
-    destroy() { gone = true; ro.disconnect(); clearInterval(timer); clearTimeout(idle); clearTimeout(fullTimer); clearTimeout(supTimer); scene?.stop(); root.removeEventListener('click', onClick); root.removeEventListener('input', onInput); root.removeEventListener('error', onError, true); clearTimeout(held); root.removeEventListener('pointerdown', down); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); },
+    destroy() { gone = true; ro.disconnect(); clearInterval(timer); clearTimeout(idle); clearTimeout(fullTimer); clearTimeout(supTimer); scene?.stop(); show?.stop(); root.removeEventListener('click', onClick); root.removeEventListener('input', onInput); root.removeEventListener('error', onError, true); clearTimeout(held); root.removeEventListener('pointerdown', down); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); },
   };
 }
 export { COND };

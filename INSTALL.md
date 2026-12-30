@@ -187,6 +187,24 @@ under **Settings > Devices & services**, as **Apple TV**. An Apple TV alone does
 - Sound that an Apple TV plays through a HomePod belongs to the Apple TV, so it may not show.
 - To switch the card off or leave out a HomePod: Settings > Devices, on the wall or a phone.
 
+## Photo slideshow
+
+This is optional. It shows the photos of one iCloud shared album, with no Apple Account sign-in.
+
+1. On an iPhone, open **Photos** and make a shared album just for the wall.
+2. In its sharing options, choose **Anyone with the Link**. Older iPhones call this **Public Website**.
+3. Copy the link. Open Family wall as the owner, then **Setup > Photo slideshow**, and paste it.
+
+- **Anyone who gets the link can see the album.** Only use photos the family would not mind a stranger
+  seeing. Family Wall keeps the link in Home Assistant's storage, which is also in its backups, and never
+  shows it on a screen.
+- The newest 300 photos are copied to Home Assistant, about 75 MB, and made small enough for a Raspberry
+  Pi 3 screen. Videos are left out. New and deleted photos follow within about an hour.
+- Apple offers no official way for apps to read a shared album, so a change by Apple can stop new photos
+  from arriving. The wall then keeps the photos it has, and Settings > Photos says what is wrong.
+- Upgrading an older album in iOS 27 can change its link. If photos stop arriving, connect the new link.
+- To remove everything from the home: Setup > Photo slideshow > Disconnect. The album in iCloud stays.
+
 ## Start the wall screen
 
 Install the HAOSKiosk add-on. Enter the wall login, and set the dashboard to `family-wall`.

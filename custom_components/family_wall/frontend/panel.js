@@ -103,6 +103,9 @@ class FamilyWallPanel extends HTMLElement {
   /* Which version is running, and what the Marketplace offers */
   updateInfo() { return readUpdate(this._hass, this.server.version); }
   saveSetup(setup) { this.server = { ...this.server, setup }; return this._hass.callWS({ type: 'family_wall/setup', setup }); }
+  /* The slideshow's album. action: connect (with a link), check or forget */
+  photos() { return this.server.photos; }
+  albumDo(action, link) { return this._hass.callWS({ type: 'family_wall/photos', action, ...(link && { link }) }); }
   factoryReset() { return this._hass.callWS({ type: 'family_wall/factory_reset' }); }
   closeSetup() { this.setupOpen = false; this.layout(); }
 
@@ -131,6 +134,7 @@ class FamilyWallPanel extends HTMLElement {
           { step: 'cam', name: 'Cameras', text: count(items.filter(x => x.dom === 'camera'), 'camera', 'cameras') },
           { step: 'dev', name: 'Lights, outlets and rooms', text: count(items.filter(x => x.dom !== 'camera'), 'light or outlet', 'lights and outlets') },
           { step: 'wx', name: 'Weather and storm alerts', text: `${su.weather ? name(su.weather) : 'No forecast'}, alerts ${su.alerts ? 'on' : 'off'}` },
+          { step: 'pics', name: 'Photo slideshow', text: this.server.photos ? this.server.photos.title || 'Album connected' : 'No album' },
           { step: 'wall', name: 'Wall login', text: su.wall_user ? 'Chosen' : 'Not chosen' },
           { step: 'sup', name: 'Support login', text: this.server.support?.user ? 'Chosen' : 'Not chosen' },
         ];
@@ -151,6 +155,8 @@ class FamilyWallPanel extends HTMLElement {
       toggle: id => call('homeassistant', 'toggle', { entity_id: id }),
       allOff: ids => ids.length ? call('homeassistant', 'turn_off', { entity_id: ids }) : null,
       // The HomePod card. ids: every speaker that plays this song.
+      // One slideshow photo, kept in memory. Only signed-in screens can fetch it.
+      photo: async id => { const r = await this._hass.fetchWithAuth('/api/family_wall/photo/' + id, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error('No photo'); return URL.createObjectURL(await r.blob()); },
       music: (ids, play) => call('media_player', play ? 'media_play' : 'media_pause', { entity_id: ids }),
       volume: (ids, up) => this.changeVolume(ids, up),
       checkPin: pin => this._hass.callWS({ type: 'family_wall/pin', action: 'check', pin }),
@@ -272,7 +278,7 @@ class FamilyWallPanel extends HTMLElement {
       season: this.server.season || null, mph: a?.wind_speed == null ? null : Math.round(mph),
       calOk: !this.tries, alertsOk: this.server.alerts_ok, online: h.connected, south: h.config.latitude < 0,
       people: this.setup.calendars.map((id, i) => ({ id, name: st[id]?.attributes.friendly_name || id.split('.')[1], color: COLORS[i % COLORS.length] })),
-      events: this.events, cams, pods: this.homePods(),
+      events: this.events, cams, pods: this.homePods(), photos: this.server.photos || null,
       rooms: Object.entries(rooms).sort(([a], [b]) => (a === 'Other') - (b === 'Other') || a.localeCompare(b)).map(([name, items]) => ({ name, items: items.sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true })) })),
     };
     const sig = JSON.stringify([data, this.server.settings, this.server.locked, Math.floor(Date.now() / 300000)]);

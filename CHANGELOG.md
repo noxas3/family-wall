@@ -1,5 +1,14 @@
 # What changed
 
+## 0.10.0
+
+- **Photo slideshow:** the wall can show the photos of an iCloud shared album. Connect one under
+  Family wall > Setup > Photo slideshow. Homes without an album see no change.
+- **Full screen:** tap the photo card, or leave the wall alone for 5 minutes. The clock and the next
+  event stay on top, and a touch brings the wall back. Storm alerts and the night screen come first.
+- Choose how soon the photos fill the screen and how often they change in Settings > Photos.
+- Anyone who has an album's link can see that album, so use one with only photos you would share.
+
 ## 0.8.0
 
 - **Now playing:** if a HomePod is added to Home Assistant, a card on the wall shows the song, the

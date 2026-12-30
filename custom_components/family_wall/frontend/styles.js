@@ -86,6 +86,15 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;touch-actio
 .keysm{grid-column:1/-1;display:flex;align-items:center;gap:8px}.keysm output{flex:1;text-align:center;font-size:19px;font-weight:600;font-variant-numeric:tabular-nums}
 #wall .keysm button{flex:none;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;box-shadow:inset 0 0 0 2px var(--ln)}#wall .keysm .go{background:var(--ac);color:var(--ai);box-shadow:none;margin-right:auto}.keysm svg{width:26px;height:26px}
 .nohome #play{grid-template-columns:repeat(auto-fit,minmax(480px,1fr));max-height:120px;padding:12px 16px}.nohome .song{grid-template-columns:72px minmax(0,1fr) auto}.nohome .song+.song{border:0;padding:0}.nohome .keysm{grid-column:auto}.nohome .keysm output{min-width:64px}
+/* The photo card, and photos over the whole screen. Photos fade in over the last one. */
+#wall #pics{position:relative;flex:none;height:200px;border-radius:22px;overflow:hidden;background:var(--cd);padding:0;color:var(--mu)}#side.solo #pics{flex:1;min-height:0}
+#pics span{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:16px;font-size:20px;font-weight:600}
+.frames{position:absolute;inset:0}.frames img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity 1.2s}.frames img.lit{opacity:1}.frames img.whole{object-fit:contain;background:#0a0f11}
+#wall #show{position:absolute;inset:0;z-index:3;width:100%;padding:0;background:#0a0f11;color:#fff}
+#show .info{position:absolute;inset:auto 0 0;padding:150px 48px 40px;background:linear-gradient(transparent,rgba(0,0,0,.72));display:grid;justify-items:start}
+#show b{font-size:130px;line-height:1;font-weight:700;letter-spacing:-.04em;font-variant-numeric:tabular-nums}#show small{font-size:40px;letter-spacing:0;margin-left:10px}
+#show .info span{font-size:34px;font-weight:600}#show .info i{font-style:normal;font-size:30px;font-weight:500;display:flex;align-items:center;gap:14px;margin-top:8px;max-width:100%}#show .info i:empty{display:none}
+#show em{flex:none;width:20px;height:20px;border-radius:50%;background:var(--c);box-shadow:0 0 0 2px #fff}#wall.sup #show{top:var(--bar)}
 #rooms{flex:1;min-height:0;overflow:auto;margin-bottom:10px}#rooms h3:first-child{margin-top:0}
 /* Settings sheet on the wall. It covers the calendar but leaves the scene in view, so changes show live. */
 #set{position:absolute;inset:24px;z-index:2;background:var(--cd);color:var(--ik);border-radius:22px;display:grid;grid-template-columns:270px minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;overflow:hidden;--pg:var(--cd);--pi:var(--ik);--pm:var(--mu);--pl:var(--ln);--pa:var(--ac);--pt:var(--ai)}
