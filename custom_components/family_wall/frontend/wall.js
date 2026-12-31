@@ -30,12 +30,13 @@ import { createShow, nextEvent } from './photos.js';
 import { dueText, left, onCard, onPage, personFor } from './todo.js';
 import { CARDS, arrange, choices, describe, keep, move, swap, tidyLayout } from './layout.js';
 import { newsPage, newsPopup } from './news.js';
+import { bars, wet } from './forecast.js';
 import { supportBar, supportPage, loginBar, loginList } from './support.js';
 
 export const EMPTY = {
   calOk: true,
   cond: 'partly', phase: 'day',          // which scene to draw, and day / sunset / night
-  wx: null,                              // {t, text, hi, lo, days:[{ic, hi, lo, label}]}
+  wx: null,                              // {t, text, hi, lo, rainUnit, days:[{ic, hi, lo, label, date}], hours:[{ic, temp, at}]}, see forecast.js for the rest
   alert: null,                           // {id, title, sub, scene}
   alertsOk: true, online: true, south: false,   // south: the home is below the equator
   people: [],                            // one per calendar: {id, name, color}
@@ -87,6 +88,8 @@ const IC={
  bulb:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M8.5 14.5A6 6 0 1 1 15.500 14.500c-.6.6-.9 1.200-1 2h-5c-.1-.8-.4-1.400-1-2z"/></svg>',
  plug:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></svg>',
  sun:'<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="9" fill="#ffd45c"/><path d="M20 3v5M20 32v5M3 20h5M32 20h5M8 8l3.500 3.500M28.500 28.500L32 32M32 8l-3.500 3.500M11.500 28.500L8 32" stroke="#ffd45c" stroke-width="3" stroke-linecap="round"/></svg>',
+ sunNight:'<svg viewBox="0 0 40 40"><path d="M25 5a15 15 0 1 0 10 22A13 13 0 0 1 25 5z" fill="#f4f1dc"/></svg>',
+ cloudNight:'<svg viewBox="0 0 40 40"><path d="M27 4a9 9 0 1 0 9 13 9 9 0 0 1-9-13z" fill="#f4f1dc"/><path d="M11 34a7 7 0 0 1 0-14 9 9 0 0 1 17-1 7.500 7.500 0 0 1 1 15z" fill="#fff"/></svg>',
  cloud:'<svg viewBox="0 0 40 40"><circle cx="26" cy="14" r="7" fill="#ffd45c"/><path d="M11 32a7 7 0 0 1 0-14 9 9 0 0 1 17-1 7.500 7.500 0 0 1 1 15z" fill="#fff"/></svg>',
  gray:'<svg viewBox="0 0 40 40"><path d="M11 32a7 7 0 0 1 0-14 9 9 0 0 1 17-1 7.500 7.500 0 0 1 1 15z" fill="#fff"/></svg>',
  fog:'<svg viewBox="0 0 40 40"><path d="M6 12h22M12 20h22M6 28h26" stroke="#fff" stroke-width="4" stroke-linecap="round"/></svg>',
@@ -99,7 +102,7 @@ const IC={
 const HTML = `
 <div id="view"><div id="size"><div id="wall" lang="en" data-look="coast">
   <div id="sup"></div>
-  <section id="scene" aria-label="Clock and weather"><canvas id="sky" width="410" height="900" aria-hidden="true"></canvas><div id="clock"></div><div id="alert" role="alert" hidden></div><div id="wx"></div><button id="grow" aria-label="Show weather full screen"></button></section>
+  <section id="scene" aria-label="Clock and weather"><canvas id="sky" width="410" height="900" aria-hidden="true"></canvas><div id="clock"></div><div id="alert" role="alert" hidden></div><div id="wx"></div><button id="grow" aria-label="Show weather full screen"></button><div id="fc" hidden></div></section>
   <section id="main">
     <div id="cal"><header><h2 id="fam"></h2><div id="legend"></div><button id="gear" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6.500"/><circle cx="12" cy="12" r="2.200"/><path d="M12 2v3.500M12 18.500V22M2 12h3.500M18.500 12H22M4.930 4.930L7.400 7.400M16.600 16.600l2.470 2.470M4.930 19.070L7.400 16.600M16.600 7.400l2.470-2.470"/></svg></button></header><div id="days"></div></div>
     <div id="side"><button id="pics" aria-label="Show photos full screen"><div class="frames"></div><span hidden></span></button><div id="home"></div><div id="play" role="group" aria-label="Now playing"></div><div id="todo" role="group" aria-label="To-do"></div></div><div id="row"><div id="cams" role="group" aria-label="Cameras"></div></div>
@@ -256,7 +259,7 @@ export function createWall(host, api, mode = 'wall') {
   /* ---------- The animated weather ---------- */
   const scene = mode === 'wall' ? createScene({ canvas: $('sky'), wall: $('wall'), clock: $('clock'), flash: $('flash') },
     () => ({ cond: takeover || D.cond, phase: D.phase, fx: S.fx, scene: holiday() || S.scene, candles: candles(), moon: moonPhase(new Date()), south: D.south, mph: D.mph, season: S.seasons && !holiday() ? D.season : null, paused: showing || !$('sleep').hidden || (!full && !!overlay) })) : null;
-  const grow = on => { clearTimeout(fullTimer); if (!scene || (full === on && !takeover)) return; if (!on) takeover = null; full = on; $('wall').classList.toggle('full', on); $('grow').setAttribute('aria-label', on ? 'Back to calendar' : 'Show weather full screen'); scene.refresh(); scene.size(on ? 1600 : 410); };
+  const grow = on => { clearTimeout(fullTimer); if (!scene || (full === on && !takeover)) return; if (!on) takeover = null; full = on; $('wall').classList.toggle('full', on); $('grow').setAttribute('aria-label', on ? 'Back to calendar' : 'Show weather full screen'); drawForecast(true); scene.refresh(); scene.size(on ? 1600 : 410); };
   const alarm = () => {                    // a new severe alert takes over the screen for nine seconds
     const a = D.alert;
     if (takeover && a?.scene !== takeover) takeover = a?.scene || null;             // the storm ended or changed: show the real weather at once
@@ -267,7 +270,20 @@ export function createWall(host, api, mode = 'wall') {
     awakeUntil = Date.now() + 600000;      // wake a sleeping screen for ten minutes
     if (!S.takeover) return;
     if (open) closeSet(); overlay = null; drawOverlay(); if (!takeover) wasFull = full; takeover = a.scene; full = false; grow(true);
-    fullTimer = setTimeout(() => { if (wasFull) { takeover = null; scene.refresh(); } else grow(false); }, 9000);   // then back to how the screen was
+    fullTimer = setTimeout(() => { if (wasFull) { takeover = null; drawForecast(true); scene.refresh(); } else grow(false); }, 9000);   // then back to how the screen was
+  };
+
+  /* The next 24 hours and 10 days, while the weather fills the screen. A storm that has just taken over the screen keeps it to itself.
+     fresh: it was just opened, so the hours start at now again. */
+  const drawForecast = fresh => {
+    const el = $('fc'), w = D.wx, on = full && !takeover && S.panels.weather && !!w && (w.days.length > 0 || w.hours?.length > 0);
+    el.hidden = !on; $('wall').classList.toggle('fcon', on); if (!on) return;
+    const hours = w.hours || [], days = w.days, range = bars(days), deg = v => v == null ? '–' : `${esc(v)}°`;
+    const hourName = d => S.clock === 'h24' ? `${d.getHours()}:00` : `${d.getHours() % 12 || 12} ${d.getHours() < 12 ? 'AM' : 'PM'}`;
+    putKeep(el, `${hours.length ? `<section class="fch"><h3>Next ${hours.length} hours</h3><div id="hours" data-keep role="list" aria-label="Hourly forecast">${hours.map((h, i) => `<div role="listitem"><span>${h.at <= new Date() ? 'Now' : hourName(h.at)}</span>${IC[h.ic] || IC.cloud}<b>${deg(h.temp)}</b><small>${esc(wet(h, w.rainUnit))}</small></div>`).join('')}</div></section>` : ''}
+      ${days.length ? `<section class="fcd"><h3>Next ${days.length} days</h3><div role="list" aria-label="Daily forecast">${days.map((d, i) => `<div role="listitem"><b>${esc(d.label)}</b><span>${d.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>${IC[d.ic] || IC.cloud}<small>${esc(wet(d, w.rainUnit))}</small><i>${deg(d.lo)}</i><u>${range[i] ? `<s style="--a:${range[i].from.toFixed(1)}%;--b:${(100 - range[i].to).toFixed(1)}%"></s>` : ''}</u><b>${deg(d.hi)}</b></div>`).join('')}</div></section>` : ''}
+      <p><span>Tap anywhere to go back</span>${[...hours, ...days].some(x => x.more) ? '<span>Longer forecast: MET Norway, CC BY 4.0</span>' : ''}</p>`);
+    if (fresh && $('hours')) $('hours').scrollLeft = 0;
   };
 
   /* ---------- Data after the homeowner's choices are applied ---------- */
@@ -322,7 +338,8 @@ export function createWall(host, api, mode = 'wall') {
     scene.refresh(); tick();
     // Weather numbers and alerts. Alerts always show, even when the weather panel is off.
     $('wx').hidden = !pn.weather;
-    put($('wx'), D.wx ? `<div class="now"><b>${esc(D.wx.t)}°</b><span>${esc(D.wx.text)}${D.wx.hi != null ? `<br>High ${esc(D.wx.hi)}°${D.wx.lo != null ? `, low ${esc(D.wx.lo)}°` : ''}` : ''}</span></div><div class="days">${D.wx.days.slice(0, 5).map(x => `<div>${esc(x.label)}${IC[x.ic] || IC.cloud}${esc(x.hi ?? '–')}° <i>${x.lo != null ? esc(x.lo) + '°' : ''}</i></div>`).join('')}</div>` : '<div class="now"><span>Weather is not available right now</span></div>');
+    put($('wx'), D.wx ? `<div class="now"><b>${esc(D.wx.t)}°</b><span>${esc(D.wx.text)}${D.wx.hi != null ? `<br>High ${esc(D.wx.hi)}°${D.wx.lo != null ? `, low ${esc(D.wx.lo)}°` : ''}` : D.wx.lo != null ? `<br>Low ${esc(D.wx.lo)}°` : ''}</span></div><div class="days">${D.wx.days.slice(0, 5).map(x => `<div>${esc(x.label)}${IC[x.ic] || IC.cloud}${esc(x.hi ?? '–')}° <i>${x.lo != null ? esc(x.lo) + '°' : ''}</i></div>`).join('')}</div>` : '<div class="now"><span>Weather is not available right now</span></div>');
+    drawForecast();
     $('alert').hidden = !D.alert;
     if (D.alert) put($('alert'), `${esc(D.alert.title)}<span>${esc(D.alert.sub)}</span>`);
     $('net').textContent = !D.online ? 'Reconnecting…' : !D.calOk ? 'A calendar is not answering. Trying again soon.' : !D.alertsOk ? 'Storm alerts are offline. Use your phone or weather radio.' : '';
@@ -586,7 +603,7 @@ export function createWall(host, api, mode = 'wall') {
     clearTimeout(held); held = 0;          // the tap has arrived, so drawing can go on
     setTimeout(lift);
     touched = Date.now(); const asleep = !$('sleep').hidden; wake();
-    const t = e.target.closest('button'); if (!t || t.closest('[data-todo-add]')) return;      // onSubmit handles the Add button
+    const t = e.target.closest('button') || (e.target.closest('#hours') && $('grow')); if (!t || t.closest('[data-todo-add]')) return;      // onSubmit handles the Add button
     if (asleep && !t.closest('.supbar')) { host.previewNight = false; tick(); return; }                    // the first touch only wakes the screen
     const d = t.dataset, area = t.closest('#set') ? '#set ' : t.closest('#ph') ? '#ph ' : '', back = q => root.querySelector(area + q)?.focus({ preventScroll: true });
     if (showing) { showOff(); scene.refresh(); return; }                                                   // the first touch only brings the wall back

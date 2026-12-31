@@ -15,6 +15,7 @@ What this file does:
   8. Asks Google for calendar changes every ten minutes, because Home Assistant would only
      look once a day.
   9. Remembers who has read what changed in an update. See news.py.
+  10. Asks MET Norway for a longer forecast when Home Assistant's stops short. See forecast.py.
 
 Apple and Blink passwords never come through this file. The setup page hands them
 straight to Home Assistant's own CalDAV and Blink integrations. Google Calendar's private
@@ -56,6 +57,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .alerts import parse_alerts
+from .forecast import Outlook
 from .google_app import read_app
 from .google_photos import Google, Login
 from .logins import HELD, OFF, LoginError, Logins
@@ -67,7 +69,7 @@ from .support import HOURS, Support, SupportError
 _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "family_wall"
-VERSION = "0.14.0"  # Keep the same as manifest.json. The tests check this.
+VERSION = "0.15.0"  # Keep the same as manifest.json. The tests check this.
 NWS_URL = "https://api.weather.gov/alerts/active"
 POINT_URL = "https://api.weather.gov/points"  # Names the town nearest to the home
 ALERT_EVERY = timedelta(seconds=60)
@@ -132,6 +134,10 @@ class Wall:
         self.support = Support(hass.auth, self.save)
         self.logins = Logins(hass.auth, self.save)
         self.news = News(VERSION)
+        self.outlook = Outlook(
+            lambda: async_get_clientsession(hass),
+            f"family_wall/{VERSION} github.com/noxas3/family-wall",  # MET Norway asks for a website
+        )
         self.photos = Photos(
             Path(hass.config.path(".cache", DOMAIN, "photos")),
             lambda: async_get_clientsession(hass),
@@ -419,6 +425,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         for command in (
             ws_subscribe, ws_save, ws_setup, ws_place, ws_pin, ws_reset,
             ws_support, ws_support_login, ws_login, ws_photos, ws_news,
+            ws_outlook,
         ):
             websocket_api.async_register_command(hass, command)
         hass.http.register_view(PhotoView())
@@ -584,6 +591,17 @@ async def ws_place(hass, connection, msg) -> None:
     except (TimeoutError, aiohttp.ClientError, ValueError, TypeError, KeyError) as err:
         _LOGGER.debug("Could not look up the nearest town: %s", err)
     connection.send_result(msg["id"], {"town": town, "covered": covered})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "family_wall/outlook"})
+@websocket_api.async_response
+async def ws_outlook(hass, connection, msg) -> None:
+    """The longer forecast for the home. An empty list when it is not available."""
+    wall: Wall = hass.data[DOMAIN]
+    config, steps = hass.config, []
+    if wall.setup["weather"]:  # Without a forecast on the wall, nobody needs to know where it is
+        steps = await wall.outlook.get(config.latitude, config.longitude)
+    connection.send_result(msg["id"], {"steps": steps})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "family_wall/factory_reset"})

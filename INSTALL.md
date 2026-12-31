@@ -107,6 +107,13 @@ the latitude. To turn this off: Settings > Appearance > Follow the seasons.
 The rules and their numbers are in `season.py`. They fit a typical mix of leafy trees, so expect
 them to be off by a week or two from any one tree.
 
+## Forecast
+
+Tap the clock and weather to fill the screen with the next 24 hours and 10 days. The forecast chosen in
+setup goes first. When it has fewer than ten days or no hours, Home Assistant gets the rest from MET
+Norway (api.met.no), free and without an account. It sends the location rounded to about half a mile.
+Very early in the morning the tenth day may be missing until the next forecast is out.
+
 ## Move the cards
 
 On the wall or a phone, open Settings > **Layout**. It shows a small picture of the wall.
