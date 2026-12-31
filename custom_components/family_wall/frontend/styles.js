@@ -243,6 +243,19 @@ a[data-go]:not(.b){display:block;width:fit-content;padding:9px 0}
 #wall .full #home,#wall [hidden]{display:none!important}
 [hidden]{display:none!important}
 
+/* ---------- What's new ----------
+   The page that pops up after an update: a heading, notes that scroll, and a button that always stays in view */
+.news ul,.newsb ul{margin:0;padding-left:1.2em}.news li,.newsb li{margin-bottom:8px;overflow-wrap:anywhere}.news h3 small{margin-left:10px;font-weight:500;color:var(--pm)}.news{border-top:2px solid var(--pl);padding-top:20px}.news:first-child{border:0;padding:0}
+#set .news ul{font-size:20px;line-height:1.4}
+#live .sheet.newsp{width:980px;padding:0;overflow:hidden;display:flex;flex-direction:column}#live .newsp h2{margin:0;padding:30px 40px 12px;font-size:calc(40px*var(--z))}
+.newsp .newsb{flex:1;min-height:0;overflow:auto;padding:0 40px 16px;font-size:calc(24px*var(--z));line-height:1.35}.newsb p{margin:0}.newsp .newsb p,.newsf span{color:var(--mu,var(--pm))}.newsb h3{margin:20px 0 8px;font-size:1.05em}
+.newsf{flex:none;display:flex;align-items:center;gap:20px;border-top:2px solid var(--ln,var(--pl));padding:18px 40px;font-size:calc(19px*var(--z,1))}.newsf .b{margin-left:auto;flex:none}
+#wall .newsf .b{min-height:68px;padding:0 48px;border-radius:99px;background:var(--ac);color:var(--ai);font-size:calc(24px*var(--z));font-weight:700}
+#news{width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 32px);padding:0;border:0;border-radius:20px;background:var(--pg);color:var(--pi);overflow:hidden}#news[open]{display:flex;flex-direction:column}#news::backdrop{background:rgba(3,14,18,.72)}
+/* Large text grows the notes only, because growing the whole page would push the button off a small screen */
+#phone.big~#news .newsb{font-size:1.2em}
+#news h2{margin:0;padding:20px 20px 8px;font-size:26px;line-height:1.1}#news .newsb{flex:1;min-height:0;overflow:auto;padding:0 20px 12px}#news .newsf{padding:14px 20px;font-size:14px;line-height:1.35}#news .newsf .b{min-height:48px;padding:0 26px;font-size:17px}
+
 /* ---------- Support banner ----------
    Quiet while support may sign in, and bright yellow with stripes once they have. Red stays for storms. */
 .supbar{display:flex;align-items:center;gap:8px 22px;min-height:64px;padding:8px 24px;background:#26343a;color:#fff;font-size:22px;line-height:1.2}

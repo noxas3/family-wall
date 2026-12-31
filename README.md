@@ -10,7 +10,7 @@ A touchscreen family calendar and smart home wall for [Home Assistant](https://w
 - **Now playing** on a HomePod, with play, pause and volume
 - **Photo slideshow** from an iCloud shared album, in a card or over the whole screen
 - **Your own layout:** choose where each card sits on a small picture of the wall
-- **Updates** with one tap
+- **Updates** with one tap, and a page that shows what's new after each one
 - **Support access** that the household switches on and off, with a banner while support is signed in
 - **New login notices**, so nobody is added to the home without the owner knowing
 
@@ -30,8 +30,10 @@ Family Wall is not a warning system. Keep phone alerts and a weather radio.
 ## For the maintainer: publishing a new version
 
 1. Change the version in `custom_components/family_wall/manifest.json` and in `__init__.py`.
-2. Add a section for it at the top of `CHANGELOG.md`. Owners see it as the release notes.
-3. Push to `main`. GitHub runs the checks and, if they pass, publishes the release.
+2. Add a section for it at the top of `CHANGELOG.md`, with the date. It becomes the release notes and the
+   What's new page that pops up in every home, so write it for families.
+3. Run `python3 scripts/whats_new.py`, which copies the changelog into the page.
+4. Push to `main`. GitHub runs the checks and, if they pass, publishes the release.
 
 A version like `0.6.0b1` is published as an early version. Only homes that turned on early versions
 for Family Wall in the Marketplace are offered it.

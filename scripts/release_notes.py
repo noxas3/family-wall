@@ -5,9 +5,9 @@ import sys
 
 
 def notes(version: str) -> str:
-    """The text under "## <version>", up to the next version."""
+    """The text under "## <version> (<date>)", up to the next version."""
     text = (Path(__file__).parents[1] / "CHANGELOG.md").read_text(encoding="utf-8")
-    found = re.search(rf"^## {re.escape(version)}\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    found = re.search(rf"^## {re.escape(version)}(?: \([\d-]+\))?\n(.*?)(?=^## |\Z)", text, re.M | re.S)
     if not found or not found[1].strip():
         raise SystemExit(f"CHANGELOG.md has no notes for version {version}")
     return found[1].strip()

@@ -14,6 +14,7 @@ What this file does:
      for the slideshow. See photos.py and google_photos.py.
   8. Asks Google for calendar changes every ten minutes, because Home Assistant would only
      look once a day.
+  9. Remembers who has read what changed in an update. See news.py.
 
 Apple and Blink passwords never come through this file. The setup page hands them
 straight to Home Assistant's own CalDAV and Blink integrations. Google Calendar's private
@@ -58,6 +59,7 @@ from .alerts import parse_alerts
 from .google_app import read_app
 from .google_photos import Google, Login
 from .logins import HELD, OFF, LoginError, Logins
+from .news import News
 from .photos import PhotoError, Photos
 from .season import plants
 from .support import HOURS, Support, SupportError
@@ -65,7 +67,7 @@ from .support import HOURS, Support, SupportError
 _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "family_wall"
-VERSION = "0.13.0"  # Keep the same as manifest.json. The tests check this.
+VERSION = "0.14.0"  # Keep the same as manifest.json. The tests check this.
 NWS_URL = "https://api.weather.gov/alerts/active"
 POINT_URL = "https://api.weather.gov/points"  # Names the town nearest to the home
 ALERT_EVERY = timedelta(seconds=60)
@@ -129,6 +131,7 @@ class Wall:
         self.waking: asyncio.Task[None] | None = None
         self.support = Support(hass.auth, self.save)
         self.logins = Logins(hass.auth, self.save)
+        self.news = News(VERSION)
         self.photos = Photos(
             Path(hass.config.path(".cache", DOMAIN, "photos")),
             lambda: async_get_clientsession(hass),
@@ -151,6 +154,8 @@ class Wall:
         self.support.load(saved.get("support"))
         self.logins.load(saved.get("logins"))
         self.photos.load(saved.get("photos"))
+        if self.news.load(saved.get("news"), dt_util.utcnow().isoformat()):
+            await self.save()  # Remember the day of the update
 
     async def save(self) -> None:
         await self.store.async_save(
@@ -161,6 +166,7 @@ class Wall:
                 "support": self.support.saved(),
                 "logins": self.logins.saved(),
                 "photos": self.photos.saved(),
+                "news": self.news.saved(),
             }
         )
 
@@ -176,6 +182,7 @@ class Wall:
             "support": self.support.view(),
             "logins": self.logins.view(),
             "photos": self.photos.view(),
+            "news": self.news.view(),
             "google": self.photos.reader is not None,  # Is signing in to Google Photos possible yet?
             "version": VERSION,  # Lets an open screen notice an update and reload itself
             "alerts_ok": not self.alerts_on
@@ -411,7 +418,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if DOMAIN not in hass.data:  # These can only be added once per restart
         for command in (
             ws_subscribe, ws_save, ws_setup, ws_place, ws_pin, ws_reset,
-            ws_support, ws_support_login, ws_login, ws_photos,
+            ws_support, ws_support_login, ws_login, ws_photos, ws_news,
         ):
             websocket_api.async_register_command(hass, command)
         hass.http.register_view(PhotoView())
@@ -536,6 +543,8 @@ async def ws_setup(hass, connection, msg) -> None:
         connection.send_error(msg["id"], "invalid_format", str(err))
         return
     wall: Wall = hass.data[DOMAIN]
+    if setup["done"] and not wall.setup["done"]:
+        wall.news.fresh()  # A new home has no update to read about
     wall.setup = setup
     await wall.save()
     if setup["wall_user"] and connection.user.is_owner:
@@ -747,6 +756,17 @@ async def ws_login(hass, connection, msg) -> None:
     except LoginError as err:
         connection.send_error(msg["id"], "not_allowed", str(err))
         return
+    wall.tell()
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "family_wall/news_read"})
+@websocket_api.async_response
+async def ws_news(hass, connection, msg) -> None:
+    """The person on this screen has read what's new, so do not show it to them again."""
+    wall: Wall = hass.data[DOMAIN]
+    wall.news.read(connection.user.id)
+    await wall.save()
     wall.tell()
     connection.send_result(msg["id"])
 

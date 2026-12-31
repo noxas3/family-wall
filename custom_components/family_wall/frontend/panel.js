@@ -7,6 +7,7 @@ import { qrSvg } from './qr.js';
 import { readUpdate } from './update.js';
 import { findHomePods, nextVolume } from './music.js';
 import { LINGER, readList, settle } from './todo.js';
+import { unread } from './news.js';
 import { supportBar, loginBar } from './support.js';
 import { CSS } from './styles.js';
 import { HomeDate as Date, setZone, zoneName, zoneNow } from './zone.js';   // dates and times in the home's time zone
@@ -163,6 +164,8 @@ class FamilyWallPanel extends HTMLElement {
       support: hours => this._hass.callWS({ type: 'family_wall/support', hours }),
       // Keeps a new login, or switches it off. Home Assistant's owner only.
       login: (user_id, keep) => this._hass.callWS({ type: 'family_wall/login', user_id, keep }),
+      // This person has read what's new
+      newsRead: () => this._hass.callWS({ type: 'family_wall/news_read' }),
       save: settings => this._hass.callWS({ type: 'family_wall/save', settings }),
       toggle: id => call('homeassistant', 'toggle', { entity_id: id }),
       allOff: ids => ids.length ? call('homeassistant', 'turn_off', { entity_id: ids }) : null,
@@ -314,6 +317,8 @@ class FamilyWallPanel extends HTMLElement {
       alert: al ? { id: al.id, title: al.event, scene: al.scene, sub: [al.instruction, until && `Until ${until.toLocaleString('en-US', { hour: 'numeric', minute: '2-digit', ...(until - Date.now() > 72e6 ? { weekday: 'short' } : {}) })}`].filter(Boolean).join('. ') } : null,
       update: h.user?.is_admin ? this.updateInfo() : null,
       support: this.support(), logins: this.server.logins || [], owner: !!h.user?.is_owner,
+      // What changed since this person last looked. Support is only visiting, so it is not told.
+      running: this.server.version, news: this.support()?.mine ? null : { at: this.server.news?.at, due: unread(this.server.news, this.server.version, h.user?.id) },
       season: this.server.season || null, mph: a?.wind_speed == null ? null : Math.round(mph),
       calOk: !this.tries, alertsOk: this.server.alerts_ok, online: h.connected, south: h.config.latitude < 0,
       people: this.setup.calendars.map((id, i) => ({ id, name: st[id]?.attributes.friendly_name || id.split('.')[1], color: COLORS[i % COLORS.length] })),
