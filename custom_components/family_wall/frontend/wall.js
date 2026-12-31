@@ -180,7 +180,7 @@ export function createWall(host, api, mode = 'wall') {
   let filter = new Set();                  // people hidden by tapping their name
   let tab = 'look', open = false, before = '', idle = 0;
   let pad = null;                          // PIN pad: {mode:'enter'|'new', digits, msg} or null
-  let overlay = null;                      // {type:'cam', id, busy} | {type:'all'} | {type:'day', date} | {type:'news'} or null
+  let overlay = null;                      // {type:'cam', id, busy} | {type:'all'} | {type:'day', date} | {type:'todo'} | {type:'play'} | {type:'news'} or null
   let full = false, fullTimer = 0, takeover = null, seenAlert = null, wasFull = false;   // wasFull: someone had opened the weather before the alert did
   let showing = false, touched = Date.now();   // is the slideshow filling the screen, and when was the wall last touched
   let awakeUntil = 0, lastDay = new Date().getDate();
@@ -312,8 +312,12 @@ export function createWall(host, api, mode = 'wall') {
   /* The HomePod card. It is hidden when there is no HomePod, or when the card is switched off. */
   const drawMusic = () => {
     const el = $('play'), pods = D.pods.filter(p => shown(p.id)), on = S.panels.music && pods.length > 0; el.hidden = !on; if (!on) return;
+    putSongs(el, pods);
+  };
+  /* Every song, or a line that says why there is none. The card and the big view both use this. */
+  const putSongs = (el, pods, wrap = html => html) => {
     const rows = nowPlaying(pods), away = pods.every(p => p.state === 'unavailable');
-    put(el, rows.map(songHtml).join('') || `<div class="song quiet"><div class="art">${IC.note}</div><div class="what"><b>${away ? 'HomePod is offline' : 'Nothing playing'}</b>${away ? '' : '<small>HomePod</small>'}</div></div>`);
+    putKeep(el, wrap(rows.map(songHtml).join('') || `<div class="song quiet"><div class="art">${IC.note}</div><div class="what"><b>${away ? 'HomePod is offline' : 'Nothing playing'}</b>${away ? '' : '<small>HomePod</small>'}</div></div>`, rows.length));
     el.querySelectorAll('.song').forEach((x, i) => { const out = x.querySelector('output'), v = rows[i]?.volume; if (out) out.textContent = v == null ? 'Volume' : `${v}%`; });
   };
   /* The to-do lists with the homeowner's names and colors. A list named after a person gets that person's color. */
@@ -401,13 +405,15 @@ export function createWall(host, api, mode = 'wall') {
   /* ---------- Things that open over the wall ---------- */
   const drawOverlay = () => {
     if (overlay?.type !== 'cam') api.watch?.(null);
-    const el = $('live'); el.hidden = !overlay; if (!['todo', 'news'].includes(overlay?.type)) el.shownHtml = null; if (!overlay) { el.innerHTML = ''; return; }
+    const el = $('live'); el.hidden = !overlay; if (!['todo', 'play', 'news'].includes(overlay?.type)) el.shownHtml = null; if (!overlay) { el.innerHTML = ''; return; }
     const close = '<button id="shut">Close</button>';
     if (overlay.type === 'cam') { const c = D.cams.find(x => x.id === overlay.id); if (!c) { overlay = null; return drawOverlay(); } el.innerHTML = `${camHtml(c)}${overlay.busy ? `<div class="busy" role="status">${esc(overlay.busy)}</div>` : ''}${close}`; }
     else if (overlay.type === 'all') { const c = cams(), k = c.length > 4 ? (c.length > 9 ? 4 : 3) : 2, rows = Math.ceil(c.length / k); el.innerHTML = `<div class="grid" style="--n:${k};--h:${Math.min(380, Math.floor((760 - 18 * (rows - 1)) / rows))}px">${c.map(x => camHtml(x)).join('')}</div>${close}`; }
     else if (overlay.type === 'news') { const due = newsDue(); if (!due) { overlay = null; return drawOverlay(); } putKeep(el, `<div class="sheet newsp" role="dialog" aria-labelledby="newsh">${newsHtml(due)}</div>`); return; }
     else if (overlay.type === 'todo') { const list = todos(); if (!list.length) { overlay = null; return drawOverlay(); }
       putKeep(el, `<div class="sheet todos"><h2>To-do</h2><div class="cols" data-keep>${list.map(t => `<div data-keep>${todoList(t, onPage(t))}</div>`).join('')}</div><p class="empty">To add something, open Family wall on a phone, or To-do lists in the Home Assistant app.</p></div>${close}`); return; }
+    else if (overlay.type === 'play') { const pods = D.pods.filter(p => shown(p.id)); if (!S.panels.music || !pods.length) { overlay = null; return drawOverlay(); }
+      putSongs(el, pods, (html, n) => `<div class="sheet nowp${n > 1 ? ' many' : ''}" role="group" aria-label="Now playing" data-keep>${html}</div>${close}`); return; }   // one song is drawn very large, several share the space
     else { const d = addDays(new Date(), overlay.day), ev = dayEvents(d), ps = people(); el.innerHTML = `<div class="sheet"><h2>${d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</h2>${ev.map(e => evHtml(e, d, ps)).join('') || '<p class="empty">Nothing planned</p>'}</div>${close}`; }
   };
   const openCam = async id => {
@@ -603,7 +609,8 @@ export function createWall(host, api, mode = 'wall') {
     clearTimeout(held); held = 0;          // the tap has arrived, so drawing can go on
     setTimeout(lift);
     touched = Date.now(); const asleep = !$('sleep').hidden; wake();
-    const t = e.target.closest('button') || (e.target.closest('#hours') && $('grow')); if (!t || t.closest('[data-todo-add]')) return;      // onSubmit handles the Add button
+    // A tap beside the buttons in the to-do or HomePod card opens that card large. The volume number does not, because it sits between two buttons.
+    const t = e.target.closest('button') || (e.target.closest('#hours') && $('grow')) || (!e.target.closest('output') && e.target.closest('#todo,#play')); if (!t || t.closest('[data-todo-add]')) return;      // onSubmit handles the Add button
     if (asleep && !t.closest('.supbar')) { host.previewNight = false; tick(); return; }                    // the first touch only wakes the screen
     const d = t.dataset, area = t.closest('#set') ? '#set ' : t.closest('#ph') ? '#ph ' : '', back = q => root.querySelector(area + q)?.focus({ preventScroll: true });
     if (showing) { showOff(); scene.refresh(); return; }                                                   // the first touch only brings the wall back
@@ -650,7 +657,7 @@ export function createWall(host, api, mode = 'wall') {
       api.tick(d.todo, key, t.getAttribute('aria-checked') !== 'true').catch(() => sayTodo('That was not saved. Try again in a moment.'));
       root.querySelector(`${where}[data-todo="${CSSesc(d.todo)}"][data-key="${CSSesc(key)}"]`)?.focus({ preventScroll: true });
     }
-    else if (d.act === 'todos') { overlay = { type: 'todo' }; drawOverlay(); $('shut')?.focus({ preventScroll: true }); }
+    else if (d.act === 'todos' || t.id === 'todo' || t.id === 'play') { overlay = { type: t.id === 'play' ? 'play' : 'todo' }; drawOverlay(); $('shut')?.focus({ preventScroll: true }); }
     else if (d.act === 'allcams') { const c = cams(); if (c.length === 1) openCam(c[0].id); else { overlay = { type: 'all' }; drawOverlay(); $('shut')?.focus({ preventScroll: true }); } }
     else if (t.id === 'pics') { if (pictures().length && !D.alert) { grow(false); showing = true; tick(); } }
     else if (t.id === 'gear') openSet();

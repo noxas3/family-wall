@@ -226,6 +226,7 @@ under **Settings > Devices & services**, as **Apple TV**. An Apple TV alone does
 - If the HomePod will not connect, open the **Home** app on an iPhone, go to **Home Settings >
   Speakers & TV**, and allow **Everyone** or **Anyone On the Same Network**.
 - Speakers playing the same song share one row, and its buttons work on all of them.
+- Tap the card anywhere beside its buttons to see the cover, the song and the buttons large.
 - A paused song stays on the card for 30 minutes.
 - Sound that an Apple TV plays through a HomePod belongs to the Apple TV, so it may not show.
 - To switch the card off or leave out a HomePod: Settings > Devices, on the wall or a phone.
@@ -276,6 +277,7 @@ A list with the same name as someone on the calendar gets that person's color.
 
 - **To tick something off:** tap it on the wall. Tap it again to bring it back. It leaves the card
   after a few seconds, stays under **See all** until midnight, and is never deleted from the list.
+- Tap empty space in the card, a list's name or **See all** to open every list large.
 - **To add something:** on a phone, open Family wall and choose **To-do**, or open **To-do lists** in
   the Home Assistant app. That is also where to-dos are deleted, reordered or given a due date.
 - To-do lists from other services in Home Assistant, such as Todoist, can be switched on here too.
