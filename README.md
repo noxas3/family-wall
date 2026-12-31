@@ -9,7 +9,7 @@ A touchscreen family calendar and smart home wall for [Home Assistant](https://w
 - **To-do lists** for each person, ticked off on the wall and added from a phone
 - **Now playing** on a HomePod, with play, pause and volume
 - **Photo slideshow** from an iCloud shared album, in a card or over the whole screen
-- **Your own layout:** choose where each card sits on a small picture of the wall
+- **Your own layout:** choose where each card sits, and how big it is, on a small picture of the wall
 - **Updates** with one tap, and a page that shows what's new after each one
 - **Support access** that the household switches on and off, with a banner while support is signed in
 - **New login notices**, so nobody is added to the home without the owner knowing

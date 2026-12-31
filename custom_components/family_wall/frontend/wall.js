@@ -28,7 +28,7 @@ import { spanBars, lateNight } from './spans.js';
 import { nowPlaying } from './music.js';
 import { createShow, nextEvent } from './photos.js';
 import { dueText, left, onCard, onPage, personFor } from './todo.js';
-import { CARDS, arrange, choices, describe, keep, move, swap, tidyLayout } from './layout.js';
+import { CARDS, SIZES, arrange, choices, describe, divide, keep, move, resize, sizeOf, swap, tidyLayout, tidySizes } from './layout.js';
 import { newsPage, newsPopup } from './news.js';
 import { bars, wet } from './forecast.js';
 import { supportBar, supportPage, loginBar, loginList } from './support.js';
@@ -53,7 +53,7 @@ export const EMPTY = {
 };
 
 /* ---------- Homeowner choices and their starting values ---------- */
-export const DEFAULTS = { look:'coast', custom:null, scene:'shore', fx:'full', view:'week', side:'left', column:'right', layout:null, text:'normal', clock:'h12', title:'Family calendar',
+export const DEFAULTS = { look:'coast', custom:null, scene:'shore', fx:'full', view:'week', side:'left', column:'right', layout:null, sizes:{}, text:'normal', clock:'h12', title:'Family calendar',
   panels:{ weather:true, home:true, music:true, todo:true, photos:true }, photoIdle:'m5', photoEvery:'s30', photoCheck:'hour', camView:'tiles', hidden:[], favs:[], seasons:true, holidays:true, holOff:['hanukkah','lunar','eid'], takeover:true, sleep:true, from:22, to:6, people:{} };
 export const OPT = { photoIdle:{off:'Never',m2:'2 minutes',m5:'5 minutes',m15:'15 minutes',m30:'30 minutes'}, photoEvery:{s15:'15 seconds',s30:'30 seconds',m1:'1 minute',m5:'5 minutes'}, photoCheck:{hour:'Every hour',day:'Once a day'}, camView:{tiles:'Pictures',button:'Button only',off:'Off'}, fx:{full:'Dramatic',calm:'Calm'}, scene:{shore:'Shore',hills:'Hills',peaks:'Mountains',forest:'Forest',prairie:'Prairie',desert:'Desert',bayou:'Bayou',jungle:'Jungle',polar:'Polar'}, view:{week:'Week',today:'Today and tomorrow'}, side:{left:'Left',right:'Right'}, column:{right:'Right',left:'Left'}, text:{normal:'Normal',large:'Large'}, clock:{h12:'12 hour',h24:'24 hour'} };
 const seconds = v => +v.slice(1) * (v[0] === 'm' ? 60 : 1);       // turns the choices above into seconds: s30 is 30, m5 is 300
@@ -155,6 +155,7 @@ const tidy = raw => {
     const v = r[k];
     if (k === 'custom') { if (plain(v) && HEX.test(v.bg) && HEX.test(v.ac)) s.custom = { bg: v.bg, ac: v.ac, card: v.card === 'dark' ? 'dark' : 'light' }; }
     else if (k === 'layout') s.layout = tidyLayout(v);
+    else if (k === 'sizes') s.sizes = tidySizes(v);
     else if (OPT[k] || k === 'look') { if (typeof v === 'string' && Object.hasOwn(OPT[k] || LOOKS, v)) s[k] = v; }
     else if (Array.isArray(d)) { if (Array.isArray(v)) s[k] = v.filter(x => typeof x === 'string'); }
     else if (k === 'panels') { if (plain(v)) for (const p in d) if (typeof v[p] === 'boolean') s.panels[p] = v[p]; }
@@ -295,6 +296,8 @@ export function createWall(host, api, mode = 'wall') {
   const lightRooms = () => D.rooms.map(r => ({ ...r, items: r.items.filter(d => shown(d.id)) })).filter(r => r.items.length);
   /* Which of the cards that can be moved have something to show, and where each one sits. The Layout page draws its picture from the same answer. */
   const cardsOn = () => ({ pics: S.panels.photos && !!D.photos && !!api.photo, home: S.panels.home && lightRooms().length > 0, play: S.panels.music && D.pods.some(p => shown(p.id)), todo: S.panels.todo && todos().length > 0, cams: S.camView !== 'off' && favs().length > 0 });
+  /* The cards that can have a size. The slim camera button cannot. */
+  const sizable = list => list.filter(c => c !== 'cams' || S.camView === 'tiles');
   const places = () => arrange(S.layout, cardsOn(), S.camView === 'tiles');
   const dayEvents = d => { const a = addDays(d, 0), b = addDays(d, 1); return D.events.filter(e => !filter.has(e.p) && e.start < b && (e.end > a || (+e.end === +e.start && e.start >= a))).sort((x, y) => y.all - x.all || x.start - y.start); };
 
@@ -374,6 +377,12 @@ export function createWall(host, api, mode = 'wall') {
     side.classList.toggle('both', has('home') && has('todo'));                 // two long lists share the height
     side.classList.toggle('crowd', col.length > 2 && row.length > 0);          // three cards in the shorter column
     side.classList.toggle('loose', !has('home') && !has('todo'));              // no list to fill the height, so another card grows
+    // Card sizes. An area where every card is Medium keeps the rules above. The low row and the music strip have their own look for each size.
+    const parts = { col: strip ? null : divide('col', sizable(col), S.sizes), row: slim ? null : divide('row', sizable(row), S.sizes) }, size = c => sizeOf(S.sizes, c);
+    for (const c in CARDS) { $(c).dataset.sz = size(c); $(c).style.setProperty('--part', (parts.col?.part[c] ?? parts.row?.part[c] ?? 1).toFixed(3)); }
+    side.classList.toggle('sized', !!parts.col); under.classList.toggle('sized', !!parts.row);
+    side.classList.toggle('hug', has('home') && has('todo') && size('home') !== 'l' && size('todo') !== 's');   // a short list of lights leaves the rest to the to-dos
+    main.style.setProperty('--side', `${parts.col?.span || 300}px`); main.style.setProperty('--row', `${parts.row?.span || 212}px`);
     // Lights and outlets
     const rooms = lightRooms(), y = $('rooms')?.scrollTop || 0, x = $('rooms')?.scrollLeft || 0;
     $('home').hidden = !on.home;
@@ -384,12 +393,14 @@ export function createWall(host, api, mode = 'wall') {
     if (on.pics) { const say = $('pics').lastChild, none = !D.photos.ids.length; say.hidden = !none; if (none) say.textContent = D.photos.problem ? 'Photos are not available. See Settings, then Photos.' : D.photos.busy ? 'Getting your photos…' : 'No photos in the album yet'; }
     drawTodo(); drawMusic();
     // Favorite cameras, plus a button when there are more. Two pictures instead of three when the row is shared by three cards.
-    const inRow = row.includes('cams'), f = favs().slice(0, inRow && row.length > 2 ? 2 : 3), more = cams().length > f.length;
+    // With chosen sizes, as many pictures as fit without getting tiny: the row is about 1100 pixels wide.
+    const inRow = row.includes('cams'), fit = size('cams') === 's' ? 1 : inRow && parts.row ? Math.max(1, Math.min(3, Math.floor((parts.row.part.cams * 1100 - 110) / 170))) : inRow && row.length > 2 ? 2 : 3;
+    const f = favs().slice(0, fit), more = cams().length > f.length, narrow = size('cams') === 's' || row.length > 2;
     $('cams').hidden = !on.cams; $('cams').classList.toggle('bar', bar);
-    $('cams').style.gridTemplateColumns = bar || !inRow ? 'minmax(0,1fr)' : `repeat(${f.length || 1},minmax(0,1fr))${more ? row.length > 2 ? ' 110px' : ' 150px' : ''}`;
+    $('cams').style.gridTemplateColumns = bar || (!inRow && size('cams') !== 's') ? 'minmax(0,1fr)' : `repeat(${f.length || 1},minmax(0,1fr))${more ? !inRow ? ' 96px' : narrow ? ' 110px' : ' 150px' : ''}`;
     put($('cams'), bar ? `<button class="allc" data-act="allcams">${IC.cam}Show cameras</button>` : f.map(c => camHtml(c)).join('') + (more ? `<button class="allc" data-act="allcams">All ${cams().length} cameras</button>` : ''));
     drawBar();                             // before measuring, because the bar makes the calendar shorter
-    const layout = [$('wall').className, box.shownHtml, big, column, row, slim, (strip || slim) && on.play && $('play').shownHtml].join('|');
+    const layout = [$('wall').className, box.shownHtml, big, column, row, slim, JSON.stringify(S.sizes), (strip || slim) && on.play && $('play').shownHtml].join('|');
     if (box.fitted !== layout) { box.fitted = layout; fitDays(box); }
     drawOverlay(); sheet();
   };
@@ -445,16 +456,23 @@ export function createWall(host, api, mode = 'wall') {
     return 'Trees and grass follow the real temperatures in your area, not the calendar.' + (!y ? '' : ` Right now: ${y.leaf < .1 ? 'the trees are bare' : y.bloom > .4 ? 'the trees are in blossom' : y.leaf < .9 && y.young > 0 ? 'new leaves are opening' : y.turn > .75 ? 'fall color is at its peak' : y.turn > .15 ? 'the leaves are turning' : 'the trees are green'}.`);
   };
   /* ---------- The Layout page ----------
-     A small picture of the wall. Tap a card to pick it up, then tap one of the dashed spots to put it there.
-     picked: the card being moved. moved: the card that was just put down. laySay: what happened, in words. layBack: how it was before. */
-  let picked = null, moved = null, laySay = '', layBack = null;
+     A small picture of the wall. Tap a card to pick it up, then tap one of the dashed spots to put it there,
+     or choose a size. The picture shows a new size right away, without the dashed spots so it looks like the wall will,
+     and the wall changes when the size is kept.
+     picked: the card in hand. trial: the size being tried for it, or null. moved: the card that was just put down. laySay: what happened, in words. layBack: how it was before. */
+  let picked = null, trial = null, moved = null, laySay = '', layBack = null;
   const NAMES = { ...CARDS, clock: 'Clock and weather', cal: 'Calendar' }, ICONS = { pics: IC.photo, home: IC.bulb, play: IC.note, todo: IC.tick, cams: IC.cam, clock: '', cal: '' };
+  const THEM = c => ['pics', 'home', 'cams'].includes(c) ? 'them' : 'it';
   const layoutPage = () => {
-    if (Object.hasOwn(CARDS, picked || '') && !cardsOn()[picked]) picked = null;       // it was switched off somewhere else meanwhile
-    const now = places(), column = now.col.length > 0 && !now.strip, movable = Object.hasOwn(CARDS, picked || ''), can = movable ? choices(now, picked) : { spots: { col: [], row: [] }, swaps: [] };
+    if (Object.hasOwn(CARDS, picked || '') && !cardsOn()[picked]) picked = trial = null;       // it was switched off somewhere else meanwhile
+    const now = places(), column = now.col.length > 0 && !now.strip, movable = Object.hasOwn(CARDS, picked || ''), can = movable && !trial ? choices(now, picked) : { spots: { col: [], row: [] }, swaps: [] };
+    // The sizes to show in the picture: the saved ones, and the one being tried. A resized area is divided the way the wall will do it.
+    const sizes = trial ? resize(S.sizes, picked, trial) : S.sizes, low = now.row.every(c => !sizable([c]).length || c === 'play');
+    const parts = { col: now.strip ? null : divide('col', sizable(now.col), sizes), row: low ? null : divide('row', sizable(now.row), sizes) };
+    const grow = c => { const p = parts.col?.part[c] ?? parts.row?.part[c]; return p ? ` style="flex-grow:${(p * 10).toFixed(2)}"` : ''; }, much = k => parts[k] ? ` z${parts[k].size}` : '';
     // One card in the picture. While another card is being moved, a card in a full area offers to trade places.
     const card = c => { const trade = can.swaps.includes(c), state = c === picked ? ' up' : trade ? ' trade' : c === moved ? ' new' : '';
-      return `<button class="mc${state}" data-card="${c}" ${trade ? `data-trade="1" aria-label="Swap ${NAMES[picked]} with ${NAMES[c]}"` : `aria-pressed="${c === picked}"`}>${ICONS[c]}<span>${c === 'clock' && mode === 'phone' ? 'Clock' : NAMES[c]}${trade ? '<small>Swap</small>' : ''}</span></button>`; };
+      return `<button class="mc${state}"${grow(c)} data-card="${c}" ${trade ? `data-trade="1" aria-label="Swap ${NAMES[picked]} with ${NAMES[c]}"` : `aria-pressed="${c === picked}"`}>${ICONS[c]}<span>${c === 'clock' && mode === 'phone' ? 'Clock' : NAMES[c]}${trade ? '<small>Swap</small>' : ''}</span></button>`; };
     const spot = (to, label) => `<button class="spot" data-spot="${to}" aria-label="${label}">Here</button>`;
     // The cards of one area, with the free spots between them
     const area = (k, cards) => { let n = 0, html = '', others = cards.filter(c => c !== picked).length; const gap = () => { if (can.spots[k].includes(n)) html += spot(`${k}:${n}`, `Put ${NAMES[picked]} ${k === 'col' ? 'beside' : 'under'} the calendar, place ${n + 1} of ${others + 1}`); };
@@ -462,18 +480,22 @@ export function createWall(host, api, mode = 'wall') {
     // The clock and the calendar only change sides
     const flip = (who, k) => picked === who ? spot(k, `Put the ${NAMES[who].toLowerCase()} on the ${S[k] === (k === 'side' ? 'left' : 'right') ? 'right' : 'left'}`) : '';
     const strip = `<div class="mstrip">${card('clock')}</div>`, clockTo = flip('clock', 'side'), side = area('col', now.strip ? [] : now.col), under = area('row', now.row);
-    const colHtml = side ? `<div class="mcol">${side}</div>` : '', calHtml = `<div class="mcal">${card('cal')}</div>`, calTo = column ? flip('cal', 'column') : '', sides = S.column === 'left' ? [calTo, colHtml, calHtml] : [calHtml, colHtml, calTo];
-    const mid = `<div class="mmain"><div class="mtop">${sides.join('')}</div>${now.strip ? `<div class="mrow">${card('play')}</div>` : ''}${under ? `<div class="mrow">${under}</div>` : ''}</div>`;
-    const say = !picked ? laySay || 'Tap the card you want to move.' : picked === 'cal' && !column ? 'The calendar fills the space the other cards leave free. Move the other cards instead.'
-      : `Moving <b>${NAMES[picked]}</b>. Tap a dashed spot to put it there${can.swaps.length ? ', or a card marked Swap to trade places' : ''}.`;
-    const off = Object.entries(cardsOn()).filter(([, v]) => !v).map(([c]) => CARDS[c]), own = S.layout || S.side !== DEFAULTS.side || S.column !== DEFAULTS.column;
-    return grp('Choose where the cards sit', `<p class="msay" role="status">${say}</p><div class="map" role="group" aria-label="Picture of the wall">${S.side === 'right' ? clockTo + mid + strip : strip + mid + clockTo}</div>
-      <div class="row">${picked ? '<button class="b" data-act="laycancel">Cancel</button>' : layBack ? '<button class="b" data-act="layback">Undo this move</button>' : ''}${own && !picked ? '<button class="b" data-act="laystd">Use the standard layout</button>' : ''}</div>`,
-      off.length ? `Not on the wall now: ${off.join(', ')}. Cards show here once they are set up and switched on.` : 'The calendar grows or shrinks to use the space that is left.');
+    const colHtml = side ? `<div class="mcol${much('col')}">${side}</div>` : '', calHtml = `<div class="mcal">${card('cal')}</div>`, calTo = column ? flip('cal', 'column') : '', sides = S.column === 'left' ? [calTo, colHtml, calHtml] : [calHtml, colHtml, calTo];
+    const mid = `<div class="mmain"><div class="mtop">${sides.join('')}</div>${now.strip ? `<div class="mrow">${card('play')}</div>` : ''}${under ? `<div class="mrow${much('row')}">${under}</div>` : ''}</div>`;
+    const canSize = movable && sizable([picked]).length > 0;
+    const say = !picked ? laySay || 'Tap the card you want to move or resize.' : picked === 'cal' && !column ? 'The calendar fills the space the other cards leave free. Move the other cards instead.'
+      : trial ? `This is <b>${NAMES[picked]}</b> in <b>${SIZES[trial]}</b>. The wall changes when you tap Keep this size.`
+      : `<b>${NAMES[picked]}</b>: tap a dashed spot to move ${THEM(picked)} there${can.swaps.length ? ', or a card marked Swap to trade places' : ''}.${canSize ? ' Or choose a size below.' : movable ? ' The camera button has only one size.' : ''}`;
+    // The three sizes, for the card in hand
+    const sizeRow = canSize ? `<div class="msize" role="group" aria-label="Size of ${NAMES[picked]}"><b>Size</b>${Object.entries(SIZES).map(([v, t]) => `<button class="b" data-size="${v}" aria-pressed="${sizeOf(sizes, picked) === v}">${t}</button>`).join('')}</div>` : '';
+    const off = Object.entries(cardsOn()).filter(([, v]) => !v).map(([c]) => CARDS[c]), own = S.layout || Object.keys(S.sizes).length || S.side !== DEFAULTS.side || S.column !== DEFAULTS.column;
+    return grp('Choose where the cards sit and how big they are', `<p class="msay" role="status">${say}</p><div class="map" role="group" aria-label="Picture of the wall">${S.side === 'right' ? clockTo + mid + strip : strip + mid + clockTo}</div>${sizeRow}
+      <div class="row">${trial ? '<button class="b go" data-act="laysize">Keep this size</button>' : ''}${picked ? '<button class="b" data-act="laycancel">Cancel</button>' : layBack ? '<button class="b" data-act="layback">Undo this change</button>' : ''}${own && !picked ? '<button class="b" data-act="laystd">Use the standard layout</button>' : ''}</div>`,
+      off.length ? `Not on the wall now: ${off.join(', ')}. Cards show here once they are set up and switched on.` : 'One Large card also makes the cards next to it wider or taller. The calendar uses the space that is left.');
   };
   /* Saves a new layout, and says what changed */
-  const lay = (next, card, say) => { layBack = { layout: S.layout, side: S.side, column: S.column }; Object.assign(S, next); picked = null; moved = card; laySay = say; change(); };
-  const layDone = () => { picked = moved = layBack = null; laySay = ''; };        // forget the last move when the page is left
+  const lay = (next, card, say) => { layBack = { layout: S.layout, sizes: S.sizes, side: S.side, column: S.column }; Object.assign(S, trial ? { sizes: resize(S.sizes, picked, trial) } : {}, next); picked = trial = null; moved = card; laySay = say; change(); };
+  const layDone = () => { picked = trial = moved = layBack = null; laySay = ''; };        // forget the last move when the page is left
   const PAGES = {
     look: ['Appearance', () => grp('Holiday themes', `<div class="list">${sw('data-bool="holidays"', S.holidays, 'Use holiday themes')}</div>${S.holidays ? `<button class="b" data-act="hols" aria-expanded="${pickHols}">${pickHols ? 'Hide the list' : 'Choose holidays'}</button>${pickHols ? `<div class="list">${Object.entries(HOLIDAYS).map(([k, x]) => sw(`data-hol="${k}"`, !S.holOff.includes(k), x.n)).join('')}</div>` : ''}` : ''}`, holiday() ? `The ${HOLIDAYS[holiday()].n} theme is showing. Your own colors and scene come back when it is over, or when you switch this off.` : 'Each holiday brings its own colors and scene for the day. The weather still shows.') + grp('Colors', `<div class="row">${Object.entries(LOOKS).map(([k, v]) => { if (k === 'custom') v = ['Custom', S.custom?.bg || '#8a2b52', S.custom?.ac || '#6ea8ff']; return `<button class="b sw" data-set="look" data-v="${k}" aria-pressed="${S.look === k}" style="--a:${v[1]};--z2:${v[2]}">${v[0]}</button>`; }).join('')}</div>`) + custom() + grp('Scene', seg('scene', OPT.scene)) + grp('Seasons', `<div class="list">${sw('data-bool="seasons"', S.seasons, 'Follow the seasons')}</div>`, plantsNow()) + grp('Text size', seg('text', OPT.text)) + grp('Clock', seg('clock', OPT.clock))],
     layout: ['Layout', () => layoutPage()],
@@ -625,7 +647,7 @@ export function createWall(host, api, mode = 'wall') {
       if (d.set === 'text') root.activeElement?.scrollIntoView({ block: 'nearest' }); }   // the page just grew or shrank, so keep the button in view
     else if (d.card) {
       if (d.trade) { const next = swap(places(), picked, d.card), a = picked; lay({ layout: keep(next, S.layout) }, a, `${NAMES[a]} and ${NAMES[d.card]} traded places.`); back(`[data-card="${a}"]`); }
-      else { picked = picked === d.card ? null : d.card; moved = null; draw(); back(`[data-card="${d.card}"]`); }       // a second tap puts it back down
+      else { picked = picked === d.card ? null : d.card; trial = null; moved = null; draw(); back(`[data-card="${d.card}"]`); }       // a second tap puts it back down
     }
     else if (d.spot) {
       const card = picked, [area, n] = d.spot.split(':');
@@ -633,9 +655,11 @@ export function createWall(host, api, mode = 'wall') {
       else { const next = move(places(), card, area, +n); lay({ layout: keep(next, S.layout) }, card, describe(next, card)); }
       back(`[data-card="${card}"]`);
     }
-    else if (d.act === 'laycancel') { const c = picked; picked = null; draw(); back(`[data-card="${c}"]`); }
+    else if (d.act === 'laycancel') { const c = picked; picked = trial = null; draw(); back(`[data-card="${c}"]`); }
     else if (d.act === 'layback') { Object.assign(S, layBack); layDone(); laySay = 'The last move was undone.'; change(); }
-    else if (d.act === 'laystd') lay({ layout: null, side: DEFAULTS.side, column: DEFAULTS.column }, null, 'This is the standard layout.');
+    else if (d.size) { trial = sizeOf(S.sizes, picked) === d.size ? null : d.size; draw(); back(`[data-size="${d.size}"]`); }      // the size it already has: nothing to keep
+    else if (d.act === 'laysize') { const c = picked, s = trial; lay({}, c, `${NAMES[c]} ${THEM(c) === 'them' ? 'are' : 'is'} now ${SIZES[s]}.`); back(`[data-card="${c}"]`); }
+    else if (d.act === 'laystd') lay({ layout: null, sizes: {}, side: DEFAULTS.side, column: DEFAULTS.column }, null, 'This is the standard layout.');
     else if (d.panel) { S.panels = { ...S.panels, [d.panel]: !S.panels[d.panel] }; change(); back(`[data-panel="${d.panel}"]`); }
     else if (d.hide) { S.hidden = shown(d.hide) ? [...S.hidden, d.hide] : S.hidden.filter(x => x !== d.hide); change(); back(`[data-hide="${CSSesc(d.hide)}"]`); }
     else if (d.fav) { const f = favs().map(c => c.id); S.favs = f.includes(d.fav) ? (f.length > 1 ? f.filter(x => x !== d.fav) : f) : [...f, d.fav].slice(-3); change(); back(`[data-fav="${CSSesc(d.fav)}"]`); }
