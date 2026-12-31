@@ -1,5 +1,15 @@
 # What changed
 
+## 0.13.0
+
+- **Choose where the cards sit:** Settings > Layout shows a small picture of the wall. Tap a card, then tap
+  one of the dashed spots to put it there. It works on the wall and on a phone.
+- Photos, lights, music, to-dos and cameras can go beside the calendar or under it, in any order. The
+  calendar, and the clock and weather, can change sides.
+- When an area is full, a card can trade places with another, so no card gets too small to use.
+- Undo a move with one tap, or go back to the standard layout. Nothing moves until you change it.
+- The choice for the clock and weather side moved from Appearance to Layout.
+
 ## 0.12.1
 
 - **Christmas tree:** its lights and star now stay on the tree when it bends in a thunderstorm or strong

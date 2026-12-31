@@ -27,6 +27,7 @@ import { spanBars, lateNight } from './spans.js';
 import { nowPlaying } from './music.js';
 import { createShow, nextEvent } from './photos.js';
 import { dueText, left, onCard, onPage, personFor } from './todo.js';
+import { CARDS, arrange, choices, describe, keep, move, swap, tidyLayout } from './layout.js';
 import { supportBar, supportPage, loginBar, loginList } from './support.js';
 
 export const EMPTY = {
@@ -48,9 +49,9 @@ export const EMPTY = {
 };
 
 /* ---------- Homeowner choices and their starting values ---------- */
-export const DEFAULTS = { look:'coast', custom:null, scene:'shore', fx:'full', view:'week', side:'left', text:'normal', clock:'h12', title:'Family calendar',
+export const DEFAULTS = { look:'coast', custom:null, scene:'shore', fx:'full', view:'week', side:'left', column:'right', layout:null, text:'normal', clock:'h12', title:'Family calendar',
   panels:{ weather:true, home:true, music:true, todo:true, photos:true }, photoIdle:'m5', photoEvery:'s30', photoCheck:'hour', camView:'tiles', hidden:[], favs:[], seasons:true, holidays:true, holOff:['hanukkah','lunar','eid'], takeover:true, sleep:true, from:22, to:6, people:{} };
-export const OPT = { photoIdle:{off:'Never',m2:'2 minutes',m5:'5 minutes',m15:'15 minutes',m30:'30 minutes'}, photoEvery:{s15:'15 seconds',s30:'30 seconds',m1:'1 minute',m5:'5 minutes'}, photoCheck:{hour:'Every hour',day:'Once a day'}, camView:{tiles:'Pictures',button:'Button only',off:'Off'}, fx:{full:'Dramatic',calm:'Calm'}, scene:{shore:'Shore',hills:'Hills',peaks:'Mountains',forest:'Forest',prairie:'Prairie',desert:'Desert',bayou:'Bayou',jungle:'Jungle',polar:'Polar'}, view:{week:'Week',today:'Today and tomorrow'}, side:{left:'Left',right:'Right'}, text:{normal:'Normal',large:'Large'}, clock:{h12:'12 hour',h24:'24 hour'} };
+export const OPT = { photoIdle:{off:'Never',m2:'2 minutes',m5:'5 minutes',m15:'15 minutes',m30:'30 minutes'}, photoEvery:{s15:'15 seconds',s30:'30 seconds',m1:'1 minute',m5:'5 minutes'}, photoCheck:{hour:'Every hour',day:'Once a day'}, camView:{tiles:'Pictures',button:'Button only',off:'Off'}, fx:{full:'Dramatic',calm:'Calm'}, scene:{shore:'Shore',hills:'Hills',peaks:'Mountains',forest:'Forest',prairie:'Prairie',desert:'Desert',bayou:'Bayou',jungle:'Jungle',polar:'Polar'}, view:{week:'Week',today:'Today and tomorrow'}, side:{left:'Left',right:'Right'}, column:{right:'Right',left:'Left'}, text:{normal:'Normal',large:'Large'}, clock:{h12:'12 hour',h24:'24 hour'} };
 const seconds = v => +v.slice(1) * (v[0] === 'm' ? 60 : 1);       // turns the choices above into seconds: s30 is 30, m5 is 300
 const PANELS = { weather:'Weather', home:'Smart home', music:'Now playing on HomePod', todo:'To-do' };
 const LOOKS={coast:['Coast','#0b5f73','#ff7a59'],meadow:['Meadow','#2f7d4a','#ffd24a'],dusk:['Dusk','#38204e','#ffb35c'],night:['Night','#101815','#9be0b0'],custom:['Custom']};
@@ -78,6 +79,7 @@ const IC={
  tick:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.500" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg>',
  less:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>',
  more:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>',
+ photo:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.500" cy="9.500" r="1.500"/><path d="M4 18l6-6 4 4 2-2 4 4"/></svg>',
  cam:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="13" height="12" rx="3"/><path d="M15 11l7-4v10l-7-4z"/></svg>',
  bulb:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M8.5 14.5A6 6 0 1 1 15.500 14.500c-.6.6-.9 1.200-1 2h-5c-.1-.8-.4-1.400-1-2z"/></svg>',
  plug:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></svg>',
@@ -97,7 +99,7 @@ const HTML = `
   <section id="scene" aria-label="Clock and weather"><canvas id="sky" width="410" height="900" aria-hidden="true"></canvas><div id="clock"></div><div id="alert" role="alert" hidden></div><div id="wx"></div><button id="grow" aria-label="Show weather full screen"></button></section>
   <section id="main">
     <div id="cal"><header><h2 id="fam"></h2><div id="legend"></div><button id="gear" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6.500"/><circle cx="12" cy="12" r="2.200"/><path d="M12 2v3.500M12 18.500V22M2 12h3.500M18.500 12H22M4.930 4.930L7.400 7.400M16.600 16.600l2.470 2.470M4.930 19.070L7.400 16.600M16.600 7.400l2.470-2.470"/></svg></button></header><div id="days"></div></div>
-    <div id="side"><button id="pics" aria-label="Show photos full screen"><div class="frames"></div><span hidden></span></button><div id="home"></div><div id="play" role="group" aria-label="Now playing"></div><div id="todo" role="group" aria-label="To-do"></div></div><div id="row"><div id="cams"></div></div>
+    <div id="side"><button id="pics" aria-label="Show photos full screen"><div class="frames"></div><span hidden></span></button><div id="home"></div><div id="play" role="group" aria-label="Now playing"></div><div id="todo" role="group" aria-label="To-do"></div></div><div id="row"><div id="cams" role="group" aria-label="Cameras"></div></div>
     <div id="set" role="dialog" aria-label="Settings" hidden></div>
   </section>
   <button id="show" hidden aria-label="Back to the wall"><div class="frames"></div><div class="info"><b></b><span></span><i></i></div></button>
@@ -146,6 +148,7 @@ const tidy = raw => {
   for (const [k, d] of Object.entries(DEFAULTS)) {
     const v = r[k];
     if (k === 'custom') { if (plain(v) && HEX.test(v.bg) && HEX.test(v.ac)) s.custom = { bg: v.bg, ac: v.ac, card: v.card === 'dark' ? 'dark' : 'light' }; }
+    else if (k === 'layout') s.layout = tidyLayout(v);
     else if (OPT[k] || k === 'look') { if (typeof v === 'string' && Object.hasOwn(OPT[k] || LOOKS, v)) s[k] = v; }
     else if (Array.isArray(d)) { if (Array.isArray(v)) s[k] = v.filter(x => typeof x === 'string'); }
     else if (k === 'panels') { if (plain(v)) for (const p in d) if (typeof v[p] === 'boolean') s.panels[p] = v[p]; }
@@ -248,6 +251,11 @@ export function createWall(host, api, mode = 'wall') {
   const shown = id => !S.hidden.includes(id);
   const cams = () => D.cams.filter(c => shown(c.id));
   const favs = () => { const c = cams(), f = S.favs.map(id => c.find(x => x.id === id)).filter(Boolean); return f.length ? f.slice(0, 3) : c.slice(0, 3); };
+  /* Lights and outlets that are not hidden, room by room */
+  const lightRooms = () => D.rooms.map(r => ({ ...r, items: r.items.filter(d => shown(d.id)) })).filter(r => r.items.length);
+  /* Which of the cards that can be moved have something to show, and where each one sits. The Layout page draws its picture from the same answer. */
+  const cardsOn = () => ({ pics: S.panels.photos && !!D.photos && !!api.photo, home: S.panels.home && lightRooms().length > 0, play: S.panels.music && D.pods.some(p => shown(p.id)), todo: S.panels.todo && todos().length > 0, cams: S.camView !== 'off' && favs().length > 0 });
+  const places = () => arrange(S.layout, cardsOn(), S.camView === 'tiles');
   const dayEvents = d => { const a = addDays(d, 0), b = addDays(d, 1); return D.events.filter(e => !filter.has(e.p) && e.start < b && (e.end > a || (+e.end === +e.start && e.start >= a))).sort((x, y) => y.all - x.all || x.start - y.start); };
 
   /* ---------- Draw the wall ---------- */
@@ -261,13 +269,12 @@ export function createWall(host, api, mode = 'wall') {
   /* One song on the HomePod card. The volume number is filled in afterward, so a tap on it never reloads the cover. */
   const songHtml = r => { const ids = esc(r.ids.join()), where = esc(r.rooms.join(', ')), title = esc(r.title || 'Playing'); return `<div class="song"><div class="art">${IC.note}${r.art ? `<img src="${esc(r.art)}" alt="">` : ''}</div><div class="what"><b>${title}</b>${r.by ? `<span>${esc(r.by)}</span>` : ''}<small>${r.playing ? '' : 'Paused, '}${where}</small></div>
     ${r.canPlay || r.canVolume ? `<div class="keysm">${r.canPlay ? `<button class="go" data-music="${ids}" data-play="${r.playing ? 0 : 1}" aria-label="${r.playing ? 'Pause' : 'Play'} ${title}, ${where}">${r.playing ? IC.pause : IC.play}</button>` : ''}${r.canVolume ? `<button data-vol="${ids}" data-up="0" aria-label="Quieter, ${where}">${IC.less}</button><output aria-label="Volume, ${where}"></output><button data-vol="${ids}" data-up="1" aria-label="Louder, ${where}">${IC.more}</button>` : ''}</div>` : ''}</div>`; };
-  /* The HomePod card. It returns false when there is no HomePod, or when the card is switched off. */
+  /* The HomePod card. It is hidden when there is no HomePod, or when the card is switched off. */
   const drawMusic = () => {
-    const el = $('play'), pods = D.pods.filter(p => shown(p.id)), on = S.panels.music && pods.length > 0; el.hidden = !on; if (!on) return false;
+    const el = $('play'), pods = D.pods.filter(p => shown(p.id)), on = S.panels.music && pods.length > 0; el.hidden = !on; if (!on) return;
     const rows = nowPlaying(pods), away = pods.every(p => p.state === 'unavailable');
     put(el, rows.map(songHtml).join('') || `<div class="song quiet"><div class="art">${IC.note}</div><div class="what"><b>${away ? 'HomePod is offline' : 'Nothing playing'}</b>${away ? '' : '<small>HomePod</small>'}</div></div>`);
     el.querySelectorAll('.song').forEach((x, i) => { const out = x.querySelector('output'), v = rows[i]?.volume; if (out) out.textContent = v == null ? 'Volume' : `${v}%`; });
-    return true;
   };
   /* The to-do lists with the homeowner's names and colors. A list named after a person gets that person's color. */
   const allTodos = () => { const ps = people(); return D.todos.map(t => { const name = S.people[t.id]?.n || t.name; return { ...t, name, color: S.people[t.id]?.c || personFor(name, ps)?.color || t.color }; }); };
@@ -278,11 +285,10 @@ export function createWall(host, api, mode = 'wall') {
   const todoList = (t, items) => `<section style="--c:${esc(t.color)}"><h3><span>${esc(t.name)}</span>${left(t) ? `<b aria-label="${left(t)} left">${left(t)}</b>` : ''}</h3>${items.map(x => todoHtml(t, x)).join('') || todoNone(t)}</section>`;
   /* Changes a part that scrolls without losing its place */
   const putKeep = (el, html) => { const y = [...el.querySelectorAll('[data-keep]')].map(x => [x.scrollTop, x.scrollLeft]); put(el, html); el.querySelectorAll('[data-keep]').forEach((x, i) => { if (y[i]) [x.scrollTop, x.scrollLeft] = y[i]; }); };
-  /* The to-do card. It returns false when no list is chosen in setup, or when the card is switched off. */
+  /* The to-do card. It is hidden when no list is chosen in setup, or when the card is switched off. */
   const drawTodo = () => {
-    const el = $('todo'), list = todos(), on = S.panels.todo && list.length > 0; el.hidden = !on; if (!on) return false;
+    const el = $('todo'), list = todos(), on = S.panels.todo && list.length > 0; el.hidden = !on; if (!on) return;
     putKeep(el, `<button class="tdh" data-act="todos" aria-label="To-do, show every list">To-do<span>See all</span></button><div class="tds" data-keep>${list.map(t => todoList(t, onCard(t))).join('')}</div>`);
-    return true;
   };
   const drawWall = () => {
     const w = $('wall'), pn = S.panels, now = new Date();
@@ -311,27 +317,34 @@ export function createWall(host, api, mode = 'wall') {
       const cut = e => lateNight(e) ? '' : cuts(!i && e.start < start, i === n - 1 && e.end > end);
       return `<button class="day${i ? '' : ' today'}" data-day="${i}" style="grid-area:1/${i + 1}"><h3>${i ? d.toLocaleDateString('en-US', { weekday: n === 7 ? 'short' : 'long' }) : 'Today'}<b>${d.getDate()}</b></h3>${lanes[i] ? `<div class="lanes" style="--k:${lanes[i]}"></div>` : ''}${ev.map(e => evHtml(e, d, ps, cut(e))).join('')}<div class="more" data-extra="${all.length - ev.length}" hidden></div></button>`;
     }).join('') + (bars.length ? `<div class="spans">${bars.map(b => barHtml(b, ps)).join('')}</div>` : ''));
+    // Put each card in its area, in the chosen order. A card is only moved when its place really changed.
+    const on = cardsOn(), { col, row, strip } = places(), main = $('main'), side = $('side'), under = $('row');
+    for (const [area, cards] of [[side, col], [under, row]]) cards.forEach((c, i) => { if (area.children[i] !== $(c)) area.insertBefore($(c), area.children[i] || null); });
+    const column = col.length > 0 && !strip, has = c => col.includes(c), bar = S.camView === 'button';       // bar: one slim button instead of camera pictures
+    const slim = row.every(c => c === 'play' || (c === 'cams' && bar));        // only music or the camera button: the row can be low
+    side.hidden = !col.length; under.hidden = !row.length;
+    main.classList.toggle('nohome', !column); main.classList.toggle('left', column && S.column === 'left');
+    side.classList.toggle('strip', strip); under.classList.toggle('slim', slim); under.classList.toggle('one', row.length === 1);
+    side.classList.toggle('tune', col.join() === 'play' && !strip);           // music alone in the column fills it
+    side.classList.toggle('both', has('home') && has('todo'));                 // two long lists share the height
+    side.classList.toggle('crowd', col.length > 2 && row.length > 0);          // three cards in the shorter column
+    side.classList.toggle('loose', !has('home') && !has('todo'));              // no list to fill the height, so another card grows
     // Lights and outlets
-    const rooms = D.rooms.map(r => ({ ...r, items: r.items.filter(d => shown(d.id)) })).filter(r => r.items.length), y = $('rooms')?.scrollTop || 0;
-    const lights = pn.home && rooms.length > 0;      // with no lights to show, the calendar gets the space
-    // The photo card. It sits beside the camera pictures, or else at the top of the column on the right, which it keeps open.
-    const album = pn.photos && !!show && !!D.photos, beside = S.camView === 'tiles' && favs().length > 0, spot = $(beside ? 'row' : 'side');
-    if ($('pics').parentNode !== spot) spot.prepend($('pics'));
-    $('pics').hidden = !album;
-    if (album) { const say = $('pics').lastChild, none = !D.photos.ids.length; say.hidden = !none; if (none) say.textContent = D.photos.problem ? 'Photos are not available. See Settings, then Photos.' : D.photos.busy ? 'Getting your photos…' : 'No photos in the album yet'; }
-    const chores = drawTodo(), column = lights || chores || (album && !beside);     // to-dos need the column on the right even when there are no lights
-    $('home').hidden = !lights; $('main').classList.toggle('nohome', !column); $('side').classList.toggle('both', lights && chores); $('side').classList.toggle('solo', album && !beside && !lights && !chores);
-    put($('home'), rooms.length ? `<div id="rooms">${rooms.map(r => `<h3>${esc(r.name)}</h3>${r.items.map(d => `<button class="dev${d.on ? ' on' : ''}${d.ok ? '' : ' gone'}" data-dev="${esc(d.id)}" aria-pressed="${d.on}"${d.ok ? '' : ' disabled'}>${IC[d.icon]}<span>${esc(d.name)}</span><i>${d.ok ? d.on ? 'On' : 'Off' : 'Offline'}</i></button>`).join('')}`).join('')}</div><button id="off">All off</button>` : '<p class="empty">Lights and outlets appear here once they are chosen in setup.</p>');
-    if ($('rooms')) $('rooms').scrollTop = y;
-    const music = drawMusic(); $('side').hidden = !column && !music;     // in the column, or a strip under the calendar when there is no column
-    // Three favorite cameras, plus a button when there are more
-    const f = favs(), more = cams().length > f.length;
-    const bar = S.camView === 'button';     // one slim button instead of pictures
-    $('row').hidden = $('cams').hidden = S.camView === 'off' || !f.length; $('cams').classList.toggle('bar', bar);
-    $('cams').style.gridTemplateColumns = bar ? '1fr' : `repeat(${f.length || 1},minmax(0,1fr))${more ? ' 150px' : ''}`;
+    const rooms = lightRooms(), y = $('rooms')?.scrollTop || 0, x = $('rooms')?.scrollLeft || 0;
+    $('home').hidden = !on.home;
+    put($('home'), rooms.length ? `<div id="rooms">${rooms.map(r => `<h3>${esc(r.name)}</h3>${r.items.map(d => `<button class="dev${d.on ? ' on' : ''}${d.ok ? '' : ' gone'}" data-dev="${esc(d.id)}" aria-pressed="${d.on}"${d.ok ? '' : ' disabled'}>${IC[d.icon]}<span>${esc(d.name)}</span><i>${d.ok ? d.on ? 'On' : 'Off' : 'Offline'}</i></button>`).join('')}`).join('')}</div><button id="off">All off</button>` : '');
+    if ($('rooms')) { $('rooms').scrollTop = y; $('rooms').scrollLeft = x; }
+    // The photo card
+    $('pics').hidden = !on.pics;
+    if (on.pics) { const say = $('pics').lastChild, none = !D.photos.ids.length; say.hidden = !none; if (none) say.textContent = D.photos.problem ? 'Photos are not available. See Settings, then Photos.' : D.photos.busy ? 'Getting your photos…' : 'No photos in the album yet'; }
+    drawTodo(); drawMusic();
+    // Favorite cameras, plus a button when there are more. Two pictures instead of three when the row is shared by three cards.
+    const inRow = row.includes('cams'), f = favs().slice(0, inRow && row.length > 2 ? 2 : 3), more = cams().length > f.length;
+    $('cams').hidden = !on.cams; $('cams').classList.toggle('bar', bar);
+    $('cams').style.gridTemplateColumns = bar || !inRow ? 'minmax(0,1fr)' : `repeat(${f.length || 1},minmax(0,1fr))${more ? row.length > 2 ? ' 110px' : ' 150px' : ''}`;
     put($('cams'), bar ? `<button class="allc" data-act="allcams">${IC.cam}Show cameras</button>` : f.map(c => camHtml(c)).join('') + (more ? `<button class="allc" data-act="allcams">All ${cams().length} cameras</button>` : ''));
     drawBar();                             // before measuring, because the bar makes the calendar shorter
-    const layout = [$('wall').className, box.shownHtml, big, column, bar, $('cams').hidden, !column && music && $('play').shownHtml].join('|');
+    const layout = [$('wall').className, box.shownHtml, big, column, row, slim, (strip || slim) && on.play && $('play').shownHtml].join('|');
     if (box.fitted !== layout) { box.fitted = layout; fitDays(box); }
     drawOverlay(); sheet();
   };
@@ -383,8 +396,39 @@ export function createWall(host, api, mode = 'wall') {
     if (!CHANGES.includes(S.scene)) return `${OPT.scene[S.scene]} looks the same all year, as it does in real life. Hills, Mountains, Forest, Prairie and Bayou change.`;
     return 'Trees and grass follow the real temperatures in your area, not the calendar.' + (!y ? '' : ` Right now: ${y.leaf < .1 ? 'the trees are bare' : y.bloom > .4 ? 'the trees are in blossom' : y.leaf < .9 && y.young > 0 ? 'new leaves are opening' : y.turn > .75 ? 'fall color is at its peak' : y.turn > .15 ? 'the leaves are turning' : 'the trees are green'}.`);
   };
+  /* ---------- The Layout page ----------
+     A small picture of the wall. Tap a card to pick it up, then tap one of the dashed spots to put it there.
+     picked: the card being moved. moved: the card that was just put down. laySay: what happened, in words. layBack: how it was before. */
+  let picked = null, moved = null, laySay = '', layBack = null;
+  const NAMES = { ...CARDS, clock: 'Clock and weather', cal: 'Calendar' }, ICONS = { pics: IC.photo, home: IC.bulb, play: IC.note, todo: IC.tick, cams: IC.cam, clock: '', cal: '' };
+  const layoutPage = () => {
+    if (Object.hasOwn(CARDS, picked || '') && !cardsOn()[picked]) picked = null;       // it was switched off somewhere else meanwhile
+    const now = places(), column = now.col.length > 0 && !now.strip, movable = Object.hasOwn(CARDS, picked || ''), can = movable ? choices(now, picked) : { spots: { col: [], row: [] }, swaps: [] };
+    // One card in the picture. While another card is being moved, a card in a full area offers to trade places.
+    const card = c => { const trade = can.swaps.includes(c), state = c === picked ? ' up' : trade ? ' trade' : c === moved ? ' new' : '';
+      return `<button class="mc${state}" data-card="${c}" ${trade ? `data-trade="1" aria-label="Swap ${NAMES[picked]} with ${NAMES[c]}"` : `aria-pressed="${c === picked}"`}>${ICONS[c]}<span>${c === 'clock' && mode === 'phone' ? 'Clock' : NAMES[c]}${trade ? '<small>Swap</small>' : ''}</span></button>`; };
+    const spot = (to, label) => `<button class="spot" data-spot="${to}" aria-label="${label}">Here</button>`;
+    // The cards of one area, with the free spots between them
+    const area = (k, cards) => { let n = 0, html = '', others = cards.filter(c => c !== picked).length; const gap = () => { if (can.spots[k].includes(n)) html += spot(`${k}:${n}`, `Put ${NAMES[picked]} ${k === 'col' ? 'beside' : 'under'} the calendar, place ${n + 1} of ${others + 1}`); };
+      for (const c of cards) if (c === picked) html += card(c); else { gap(); html += card(c); n++; } gap(); return html; };
+    // The clock and the calendar only change sides
+    const flip = (who, k) => picked === who ? spot(k, `Put the ${NAMES[who].toLowerCase()} on the ${S[k] === (k === 'side' ? 'left' : 'right') ? 'right' : 'left'}`) : '';
+    const strip = `<div class="mstrip">${card('clock')}</div>`, clockTo = flip('clock', 'side'), side = area('col', now.strip ? [] : now.col), under = area('row', now.row);
+    const colHtml = side ? `<div class="mcol">${side}</div>` : '', calHtml = `<div class="mcal">${card('cal')}</div>`, calTo = column ? flip('cal', 'column') : '', sides = S.column === 'left' ? [calTo, colHtml, calHtml] : [calHtml, colHtml, calTo];
+    const mid = `<div class="mmain"><div class="mtop">${sides.join('')}</div>${now.strip ? `<div class="mrow">${card('play')}</div>` : ''}${under ? `<div class="mrow">${under}</div>` : ''}</div>`;
+    const say = !picked ? laySay || 'Tap the card you want to move.' : picked === 'cal' && !column ? 'The calendar fills the space the other cards leave free. Move the other cards instead.'
+      : `Moving <b>${NAMES[picked]}</b>. Tap a dashed spot to put it there${can.swaps.length ? ', or a card marked Swap to trade places' : ''}.`;
+    const off = Object.entries(cardsOn()).filter(([, v]) => !v).map(([c]) => CARDS[c]), own = S.layout || S.side !== DEFAULTS.side || S.column !== DEFAULTS.column;
+    return grp('Choose where the cards sit', `<p class="msay" role="status">${say}</p><div class="map" role="group" aria-label="Picture of the wall">${S.side === 'right' ? clockTo + mid + strip : strip + mid + clockTo}</div>
+      <div class="row">${picked ? '<button class="b" data-act="laycancel">Cancel</button>' : layBack ? '<button class="b" data-act="layback">Undo this move</button>' : ''}${own && !picked ? '<button class="b" data-act="laystd">Use the standard layout</button>' : ''}</div>`,
+      off.length ? `Not on the wall now: ${off.join(', ')}. Cards show here once they are set up and switched on.` : 'The calendar grows or shrinks to use the space that is left.');
+  };
+  /* Saves a new layout, and says what changed */
+  const lay = (next, card, say) => { layBack = { layout: S.layout, side: S.side, column: S.column }; Object.assign(S, next); picked = null; moved = card; laySay = say; change(); };
+  const layDone = () => { picked = moved = layBack = null; laySay = ''; };        // forget the last move when the page is left
   const PAGES = {
-    look: ['Appearance', () => grp('Holiday themes', `<div class="list">${sw('data-bool="holidays"', S.holidays, 'Use holiday themes')}</div>${S.holidays ? `<button class="b" data-act="hols" aria-expanded="${pickHols}">${pickHols ? 'Hide the list' : 'Choose holidays'}</button>${pickHols ? `<div class="list">${Object.entries(HOLIDAYS).map(([k, x]) => sw(`data-hol="${k}"`, !S.holOff.includes(k), x.n)).join('')}</div>` : ''}` : ''}`, holiday() ? `The ${HOLIDAYS[holiday()].n} theme is showing. Your own colors and scene come back when it is over, or when you switch this off.` : 'Each holiday brings its own colors and scene for the day. The weather still shows.') + grp('Colors', `<div class="row">${Object.entries(LOOKS).map(([k, v]) => { if (k === 'custom') v = ['Custom', S.custom?.bg || '#8a2b52', S.custom?.ac || '#6ea8ff']; return `<button class="b sw" data-set="look" data-v="${k}" aria-pressed="${S.look === k}" style="--a:${v[1]};--z2:${v[2]}">${v[0]}</button>`; }).join('')}</div>`) + custom() + grp('Scene', seg('scene', OPT.scene)) + grp('Seasons', `<div class="list">${sw('data-bool="seasons"', S.seasons, 'Follow the seasons')}</div>`, plantsNow()) + grp('Text size', seg('text', OPT.text)) + grp('Clock', seg('clock', OPT.clock)) + grp('Clock and weather side', seg('side', OPT.side))],
+    look: ['Appearance', () => grp('Holiday themes', `<div class="list">${sw('data-bool="holidays"', S.holidays, 'Use holiday themes')}</div>${S.holidays ? `<button class="b" data-act="hols" aria-expanded="${pickHols}">${pickHols ? 'Hide the list' : 'Choose holidays'}</button>${pickHols ? `<div class="list">${Object.entries(HOLIDAYS).map(([k, x]) => sw(`data-hol="${k}"`, !S.holOff.includes(k), x.n)).join('')}</div>` : ''}` : ''}`, holiday() ? `The ${HOLIDAYS[holiday()].n} theme is showing. Your own colors and scene come back when it is over, or when you switch this off.` : 'Each holiday brings its own colors and scene for the day. The weather still shows.') + grp('Colors', `<div class="row">${Object.entries(LOOKS).map(([k, v]) => { if (k === 'custom') v = ['Custom', S.custom?.bg || '#8a2b52', S.custom?.ac || '#6ea8ff']; return `<button class="b sw" data-set="look" data-v="${k}" aria-pressed="${S.look === k}" style="--a:${v[1]};--z2:${v[2]}">${v[0]}</button>`; }).join('')}</div>`) + custom() + grp('Scene', seg('scene', OPT.scene)) + grp('Seasons', `<div class="list">${sw('data-bool="seasons"', S.seasons, 'Follow the seasons')}</div>`, plantsNow()) + grp('Text size', seg('text', OPT.text)) + grp('Clock', seg('clock', OPT.clock))],
+    layout: ['Layout', () => layoutPage()],
     cal: ['Calendar', () => grp('Title', `<input class="in" id="in-title" data-in="title" aria-label="Calendar title" maxlength="28" value="${esc(S.title)}">`) + grp('Show', seg('view', OPT.view)) + grp('People', people().map((p, i) => `<div class="per"><input type="color" id="in-c${i}" data-in="c" data-p="${esc(p.id)}" aria-label="Color for ${esc(p.name)}" value="${esc(p.color)}"><input class="in" id="in-n${i}" data-in="n" data-p="${esc(p.id)}" aria-label="Name of person ${i + 1}" maxlength="12" value="${esc(p.name)}"></div>`).join(''), 'Events are added and changed in Apple or Google Calendar as usual.')],
     home: ['Devices', () => { const f = favs().map(c => c.id); return grp('Panels', `<div class="list">${Object.entries(PANELS).filter(([k]) => (k !== 'music' || D.pods.length) && (k !== 'todo' || D.todos.length)).map(([k, t]) => sw(`data-panel="${k}"`, S.panels[k], t)).join('')}</div>`) + (D.pods.length > 1 && S.panels.music ? grp('HomePods to include', `<div class="list">${D.pods.map(p => sw(`data-hide="${esc(p.id)}"`, shown(p.id), p.name)).join('')}</div>`, 'The card shows what these are playing.') : '') + (D.todos.length && S.panels.todo ? grp('To-do lists', allTodos().map((t, i) => `<div class="per"><input type="color" id="in-tc${i}" data-in="c" data-p="${esc(t.id)}" aria-label="Color for ${esc(t.name)}" value="${esc(t.color)}"><input class="in" id="in-tn${i}" data-in="n" data-p="${esc(t.id)}" aria-label="Name of list ${i + 1}" maxlength="20" value="${esc(t.name)}"></div>`).join('') + (D.todos.length > 1 ? `<div class="list">${allTodos().map(t => sw(`data-hide="${esc(t.id)}"`, shown(t.id), t.name)).join('')}</div>` : ''), 'Hiding a list here keeps everything on it.') : '') + (D.cams.length ? grp('Cameras on the main screen', seg('camView', OPT.camView), 'Button only shows a Show cameras button. Tap it to see them all.') : '') + (D.rooms.length ? grp('Lights and outlets on the wall', `<div class="list">${D.rooms.map(r => r.items.map(d => sw(`data-hide="${esc(d.id)}"`, shown(d.id), d.name, r.name)).join('')).join('')}</div>`, 'Hiding something here only removes its button. It still works.') + grp('Rooms', api.openSetup ? '<button class="b" data-act="rooms">Change rooms</button>' : '', api.openSetup ? 'Pick a room under each light, or add a new room.' : 'To move a light to another room, open Family wall on a phone signed in as the owner, then Devices, then Change rooms. The code under Setup opens it.') : '') + (D.cams.length ? (S.camView === 'tiles' ? grp('Favorite cameras', `<div class="row">${cams().map(c => `<button class="b" data-fav="${esc(c.id)}" aria-pressed="${f.includes(c.id)}">${esc(c.name)}</button>`).join('')}</div>`, 'Up to three show under the calendar. The rest are under All cameras.') : '') + grp('Which cameras to include', `<div class="list">${D.cams.map(c => sw(`data-hide="${esc(c.id)}"`, shown(c.id), c.name)).join('')}</div>`, 'Hidden cameras keep working in their own app.') : ''); }],
     pics: ['Photos', () => { const a = D.photos, n = a?.ids.length;
@@ -489,7 +533,7 @@ export function createWall(host, api, mode = 'wall') {
   let saveTimer = 0, saving = false;
   const change = () => { draw(); saving = true; clearTimeout(saveTimer); saveTimer = setTimeout(async () => { try { await api.save(structuredClone(S)); } catch (e) { $('net').textContent = 'That change was not saved. Try again.'; } saving = false; }, 400); };
   const openSet = (at = 'look') => { grow(false); open = true; before = JSON.stringify(S); pad = locked ? { mode: 'enter', digits: '' } : null; tab = at; supNote = ''; sheet(); wake(); };
-  const closeSet = () => { open = false; pickHols = false; pad = null; clearTimeout(idle); root.activeElement?.blur?.(); sheet(); };
+  const closeSet = () => { open = false; pickHols = false; layDone(); pad = null; clearTimeout(idle); root.activeElement?.blur?.(); sheet(); };
   const wake = () => { awakeUntil = Math.max(awakeUntil, Date.now() + 120000); clearTimeout(idle); if (open || overlay) idle = setTimeout(() => { overlay = null; drawOverlay(); if (open) closeSet(); }, 120000); };   // closes after two quiet minutes
 
   /* ---------- Taps ----------
@@ -527,11 +571,24 @@ export function createWall(host, api, mode = 'wall') {
     else if (d.set) { if (d.v === 'custom' && !S.custom) S.custom = { bg: LOOKS[S.look][1], ac: LOOKS[S.look][2], card: ['dusk', 'night'].includes(S.look) ? 'dark' : 'light' };   // start from the current colors
       S[d.set] = d.v; if (d.set === 'photoEvery') show?.hurry(seconds(d.v)); change(); back(`[data-set="${d.set}"][data-v="${d.v}"]`);
       if (d.set === 'text') root.activeElement?.scrollIntoView({ block: 'nearest' }); }   // the page just grew or shrank, so keep the button in view
+    else if (d.card) {
+      if (d.trade) { const next = swap(places(), picked, d.card), a = picked; lay({ layout: keep(next, S.layout) }, a, `${NAMES[a]} and ${NAMES[d.card]} traded places.`); back(`[data-card="${a}"]`); }
+      else { picked = picked === d.card ? null : d.card; moved = null; draw(); back(`[data-card="${d.card}"]`); }       // a second tap puts it back down
+    }
+    else if (d.spot) {
+      const card = picked, [area, n] = d.spot.split(':');
+      if (area === 'side' || area === 'column') { const to = S[area] === 'left' ? 'right' : 'left'; lay({ [area]: to }, card, card === 'clock' ? `The clock and weather are now on the ${to}.` : `The calendar is now on the ${S.column} of the other cards.`); }
+      else { const next = move(places(), card, area, +n); lay({ layout: keep(next, S.layout) }, card, describe(next, card)); }
+      back(`[data-card="${card}"]`);
+    }
+    else if (d.act === 'laycancel') { const c = picked; picked = null; draw(); back(`[data-card="${c}"]`); }
+    else if (d.act === 'layback') { Object.assign(S, layBack); layDone(); laySay = 'The last move was undone.'; change(); }
+    else if (d.act === 'laystd') lay({ layout: null, side: DEFAULTS.side, column: DEFAULTS.column }, null, 'This is the standard layout.');
     else if (d.panel) { S.panels = { ...S.panels, [d.panel]: !S.panels[d.panel] }; change(); back(`[data-panel="${d.panel}"]`); }
     else if (d.hide) { S.hidden = shown(d.hide) ? [...S.hidden, d.hide] : S.hidden.filter(x => x !== d.hide); change(); back(`[data-hide="${CSSesc(d.hide)}"]`); }
     else if (d.fav) { const f = favs().map(c => c.id); S.favs = f.includes(d.fav) ? (f.length > 1 ? f.filter(x => x !== d.fav) : f) : [...f, d.fav].slice(-3); change(); back(`[data-fav="${CSSesc(d.fav)}"]`); }
     else if (d.bool) { S[d.bool] = !S[d.bool]; change(); back(`[data-bool="${d.bool}"]`); }
-    else if (d.tab) { tab = d.tab; pad = null; root.activeElement?.blur(); $('set').querySelector('.body').scrollTop = 0; sheet(); back(`[data-tab="${tab}"]`); }
+    else if (d.tab) { tab = d.tab; pad = null; layDone(); root.activeElement?.blur(); $('set').querySelector('.body').scrollTop = 0; sheet(); back(`[data-tab="${tab}"]`); }
     else if (d.k) press(d.k);
     else if (d.act === 'padcancel') { if (pad?.mode === 'enter') closeSet(); else { pad = null; draw(); } }
     else if (d.act === 'lock') { if (locked) tell(api.setPin(null)); else { pad = { mode: 'new', digits: '' }; draw(); } }
@@ -540,8 +597,8 @@ export function createWall(host, api, mode = 'wall') {
     else if (d.act === 'setup' || d.act === 'factory' || d.act === 'rooms' || d.act === 'pics' || d.act === 'support') { if (open) closeSet(); api.openSetup({ factory: 'reset', rooms: 'dev', pics: 'pics', support: 'sup' }[d.act]); }
     else if (d.act?.startsWith('up')) doUpdate(d.act.slice(2));       // upcheck, upinstall, uprestart
     else if (d.act === 'close') closeSet();
-    else if (d.act === 'undo') { S = { ...structuredClone(DEFAULTS), ...JSON.parse(before) }; change(); }
-    else if (d.act === 'reset') { if (d.sure) { S = structuredClone(DEFAULTS); filter = new Set(); change(); } else { d.sure = 1; t.textContent = 'Tap again to reset'; } }
+    else if (d.act === 'undo') { S = { ...structuredClone(DEFAULTS), ...JSON.parse(before) }; layDone(); change(); }
+    else if (d.act === 'reset') { if (d.sure) { S = structuredClone(DEFAULTS); filter = new Set(); layDone(); change(); } else { d.sure = 1; t.textContent = 'Tap again to reset'; } }
     else if (d.todo) {
       const key = d.key, where = t.closest('#live') ? '#live ' : t.closest('#todo') ? '#todo ' : area; sayTodo('');
       api.tick(d.todo, key, t.getAttribute('aria-checked') !== 'true').catch(() => sayTodo('That was not saved. Try again in a moment.'));
