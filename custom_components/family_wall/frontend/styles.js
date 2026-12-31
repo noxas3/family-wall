@@ -58,7 +58,8 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;touch-actio
 #wx .days svg{display:block;margin:4px auto;width:38px;height:38px}
 #wx .days i{display:block;font-style:normal;line-height:1.1;opacity:.8;font-weight:500}
 /* Right side: calendar, rooms, cameras */
-#main{display:grid;grid-template-columns:minmax(0,1fr) 300px;grid-template-rows:minmax(0,1fr) auto;gap:18px;padding:24px}
+/* --side and --row are the column's width and the row's height. They follow the card sizes chosen under Layout. */
+#main{display:grid;grid-template-columns:minmax(0,1fr) var(--side,300px);grid-template-rows:minmax(0,1fr) auto;gap:18px;padding:24px}
 #main{position:relative}
 #main.nohome{grid-template-columns:minmax(0,1fr)}
 #cal,#home{background:var(--cd);border-radius:22px;padding:20px;display:flex;flex-direction:column;overflow:hidden}
@@ -87,7 +88,7 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;touch-actio
 #wall .dev.on{background:var(--ac);color:var(--ai);box-shadow:none}.dev.on i{color:inherit}
 #wall #off{margin-top:auto;height:58px;border-radius:14px;background:var(--ik);color:var(--cd);font-size:calc(21px*var(--z,1));font-weight:700;text-align:center}
 #wall #cams.bar{height:68px}#cams.bar .allc{display:flex;align-items:center;justify-content:center;gap:12px;font-size:calc(22px*var(--z))}#cams.bar svg{width:30px;height:30px}
-#row{grid-column:1/-1;display:flex;gap:18px;height:212px}#row.slim{height:auto}#cams{flex:2;min-width:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+#row{grid-column:1/-1;display:flex;gap:18px;height:var(--row,212px)}#row.slim{height:auto}#cams{flex:2;min-width:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
 #wall .cam{position:relative;border-radius:22px;overflow:hidden;padding:0}
 .cam svg{position:absolute;inset:0;width:100%;height:100%}
 .cam span{position:absolute;left:14px;bottom:12px;background:rgba(5,20,24,.78);color:#fff;font-size:calc(20px*var(--z,1));font-weight:600;padding:5px 14px;border-radius:99px}
@@ -98,7 +99,7 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;touch-actio
 #sleep small{display:block;font-size:calc(30px*var(--z,1));letter-spacing:0;font-weight:500}
 #wall #gear{width:56px;height:56px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--ln);display:grid;place-items:center}#gear svg{width:30px;height:30px}
 /* The column beside the calendar. In the standard layout the HomePod card is a strip under the calendar when it is the only card here. */
-#main.left{grid-template-columns:300px minmax(0,1fr)}#main.left #side{order:-1}
+#main.left{grid-template-columns:var(--side,300px) minmax(0,1fr)}#main.left #side{order:-1}
 #side{display:flex;flex-direction:column;gap:18px;min-height:0}#side #home{flex:1;min-height:168px}#wall.sup #side #home{min-height:130px}
 #play{flex:none;max-height:min(350px,56%);overflow:auto;scrollbar-width:none;background:var(--cd);border-radius:22px;padding:16px;display:grid;gap:16px}
 .song{display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;align-items:center}.song+.song{border-top:2px solid var(--ln);padding-top:16px}
@@ -132,6 +133,22 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;touch-actio
 #row #home{flex-direction:row;gap:14px;padding:14px 16px}#row #rooms{margin:0;height:100%;columns:210px auto;column-gap:14px;column-fill:auto;overflow:auto hidden}#row #rooms h3{break-after:avoid;margin-top:0}#row .dev{break-inside:avoid}#wall #row #off{flex:none;width:84px;height:100%;margin:0;padding:0 8px;line-height:1.2}
 #row .tds{display:grid;grid-template-columns:repeat(auto-fit,minmax(calc(230px*var(--z)),1fr));align-items:start;gap:10px 20px}#row .tds section+section{margin-top:0}
 #wall #row.slim:not(.one) #cams.bar{height:auto;flex:1}#row.slim:not(.one) #play{flex:2}
+/* ---------- Card sizes ----------
+   Only used in an area where a card is Small or Large. --part is the card's share of the area, from layout.js.
+   The least sizes add up to less than the area, also with the support banner showing. */
+#wall #main #side.sized>:not(.bar){flex:var(--part) var(--part) 0;max-height:none;min-height:var(--least)}#side.sized{--least:110px}
+#wall #side.sized #pics{--least:90px}#wall #side.sized #pics[data-sz=l]{--least:110px}#wall #side.sized #home{--least:168px}#wall #side.sized #home[data-sz=s]{--least:150px}#wall #side.sized #todo{--least:140px}#wall.sup #side.sized #home,#wall.sup #side.sized #todo{--least:130px}
+#wall #side.sized.hug #home{flex:0 1 auto;max-height:calc(var(--part)*100%)}
+#wall #side.sized #play{--least:180px;align-content:start}#wall #side.sized #play[data-sz=s]{--least:124px}#wall #side.sized #play[data-sz=l]{--least:212px}#wall.sup #side.sized #play{--least:176px}#wall.sup #side.sized #play[data-sz=l]{--least:192px}
+#wall #main #row.sized>:not(.bar){flex:var(--part) var(--part) 0;min-width:240px}#wall #main #row.sized #pics{width:auto;min-width:170px}#wall #main #row.sized #pics[data-sz=l]{min-width:200px}#wall #main #row.sized #home{min-width:320px}#wall #main #row.sized #play{min-width:290px}#wall #main #row.sized #play[data-sz=s]{min-width:262px;padding:12px}#wall #main #row.sized #play[data-sz=l]{min-width:320px}
+#wall.sup #row{max-height:212px}
+#side.sized #home:not([data-sz=l]){padding:14px}#wall #side.sized #home:not([data-sz=l]) #off{height:48px}
+#wall #side #cams[data-sz=s]:not(.bar) .allc{height:auto;align-self:stretch;padding:0 6px;font-size:18px}
+/* Music: Small leaves out the cover, and Large has a bigger one. The buttons are always there. */
+#play[data-sz=s] .art{display:none}#play[data-sz=s] .song{grid-template-columns:minmax(0,1fr)}#side:not(.strip,.tune) #play[data-sz=s]{gap:10px;padding:14px 16px}#side:not(.strip,.tune) #play[data-sz=s] .song{gap:6px}#side:not(.strip,.tune) #play[data-sz=s] .what>:not(b){display:none}
+#play[data-sz=l] .song{grid-template-columns:112px minmax(0,1fr)}#play[data-sz=l] .art{width:112px;height:112px}#play[data-sz=l] .what{font-size:calc(20px*var(--z))}#play[data-sz=l] .what b{font-size:calc(24px*var(--z))}#wall.sup #play[data-sz=l] .song{grid-template-columns:92px minmax(0,1fr)}#wall.sup #play[data-sz=l] .art{width:92px;height:92px}
+#wall :is(.strip,.slim) #play[data-sz=s]{padding:6px 16px}:is(.strip,.slim) #play[data-sz=s] .song{grid-template-columns:minmax(0,1fr) auto}
+#wall :is(.strip,.slim) #play[data-sz=l]{max-height:150px}#wall :is(.strip,.slim) #play[data-sz=l] .song{grid-template-columns:112px minmax(0,1fr) auto}#wall.sup :is(.strip,.slim) #play[data-sz=l] .song{grid-template-columns:92px minmax(0,1fr) auto}
 /* The to-do card. It shares the column with the lights: each takes what it needs, and scrolls when both are long. */
 #side.both #home{flex:0 1 auto;min-height:168px;max-height:50%}#side.both #play{max-height:174px}#wall.sup #side.both #home{min-height:130px}
 #todo{flex:1 1 0;min-height:190px;background:var(--cd);border-radius:22px;padding:14px 16px 0;display:flex;flex-direction:column;overflow:hidden}#wall.sup #todo{min-height:130px}
@@ -173,6 +190,9 @@ section>h3{display:flex;align-items:center;gap:8px;margin:0 0 4px;font-size:calc
 .mc svg{width:26px;height:26px;flex:none}#phone .mc svg{display:none}#phone .mc,#phone .spot{font-size:12px;padding:0}#phone .mrow{gap:5px}#phone .mrow .spot:not(:only-child){flex-basis:36px;border-width:2px}#phone .mc span{overflow-wrap:normal}@media(max-width:350px){#phone .mc,#phone .mrow .spot{font-size:11px;border-width:1px}}#phone .mstrip{flex-basis:17%}
 #wall .mc.up,.mc.up{background:var(--pa);border-color:var(--pi);color:var(--pt);box-shadow:0 0 0 2px var(--pi)}#wall .mc.new,.mc.new{border-color:var(--pi);box-shadow:0 0 0 2px var(--pi)}#wall .mc.trade,.mc.trade{border:2px dashed var(--pi)}
 #wall .spot,.spot{flex:0 0 44px;padding:0;border:3px dashed var(--pi);border-radius:12px;background:color-mix(in srgb,var(--pa) 30%,var(--pg));color:var(--pi);font-size:14px}.mrow .spot:only-child,.mcol .spot:only-child{flex:1}
+/* A resized area in the picture, and the buttons to choose a size */
+.mcol.zs{flex-basis:27%}.mcol.zl{flex-basis:44%}.mrow.zs{min-height:50px}.mrow.zl{min-height:96px}#wall .mrow.zs{min-height:70px}#wall .mrow.zl{min-height:140px}.mcol .mc{min-height:44px}
+.msize{display:flex;align-items:center;gap:8px;margin-bottom:12px}.msize b{margin-right:6px}#set .msize{font-size:21px}#phone .msize .b{flex:1;padding:0 8px}
 .msay{min-height:3em}#phone .msay{min-height:4.5em}#phone .msay,#set .msay{margin:0 0 10px;color:inherit}
 #wall .map{min-height:480px}#wall .mcol .mc{flex-direction:row;gap:10px}#wall .map button{font-size:19px}#wall .spot{flex-basis:62px}#wall .mrow{min-height:96px}
 /* PIN pad */

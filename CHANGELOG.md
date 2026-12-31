@@ -1,5 +1,14 @@
 # What changed
 
+## 0.17.0 (2026-12-31)
+
+- **Choose how big each card is:** in Settings > Layout, tap a card and pick Small, Medium or Large. The
+  small picture of the wall shows the change first, and the wall changes when you tap Keep this size.
+- It works for photos, lights, music, to-dos and camera pictures, on the wall and on a phone.
+- A Large card also makes the cards next to it wider or taller, and the calendar gives up that space.
+  When every card in an area is Small, the calendar gets more room.
+- Medium is the size cards have always had, so nothing changes until you pick another one.
+
 ## 0.16.0 (2026-12-31)
 
 - **Bigger to-do lists with one tap:** tap any empty space in the to-do card, or a list's name, and every

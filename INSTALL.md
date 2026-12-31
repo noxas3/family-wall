@@ -114,18 +114,24 @@ setup goes first. When it has fewer than ten days or no hours, Home Assistant ge
 Norway (api.met.no), free and without an account. It sends the location rounded to about half a mile.
 Very early in the morning the tenth day may be missing until the next forecast is out.
 
-## Move the cards
+## Move and resize the cards
 
 On the wall or a phone, open Settings > **Layout**. It shows a small picture of the wall.
 
 1. Tap the card you want to move. It is filled in with color.
 2. Tap a dashed spot marked **Here**. If that area is full, tap a card marked **Swap** to trade places.
 
+To change a card's size, tap it, choose **Small**, **Medium** or **Large** below the picture, look at the
+picture, then tap **Keep this size**. Medium is the standard size.
+
+- A Large card also makes the cards next to it wider or taller, and the calendar gets smaller. When every
+  card in an area is Small, the calendar gets bigger.
+- Small music leaves out the cover, and small cameras show one picture. A camera button has only one size.
 - Photos, lights, music, to-dos and cameras go beside the calendar or under it. Up to three fit under it.
   Beside it, three fit, or four when nothing is under the calendar.
 - Tap the calendar, or the clock and weather, to move it to the other side. The calendar always takes
   the space that is left.
-- **Undo this move** takes back the last change, and **Use the standard layout** puts everything back.
+- **Undo this change** takes back the last change, and **Use the standard layout** puts everything back.
 - Only cards that are set up and switched on are in the picture.
 
 ## Support access
