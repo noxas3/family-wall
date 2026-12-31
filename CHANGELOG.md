@@ -1,5 +1,13 @@
 # What changed
 
+## 0.16.0 (2026-12-31)
+
+- **Bigger to-do lists with one tap:** tap any empty space in the to-do card, or a list's name, and every
+  list opens large. Tapping a to-do still ticks it off.
+- **Bigger music:** tap the HomePod card beside its buttons to see the cover, song and controls large.
+  Different songs in different rooms are listed under each other.
+- Tap Close to go back. Both also close by themselves after two minutes without a touch.
+
 ## 0.15.0 (2026-12-31)
 
 - **Hourly and 10-day forecast:** tap the clock and weather, and the full screen now shows the next 24 hours
