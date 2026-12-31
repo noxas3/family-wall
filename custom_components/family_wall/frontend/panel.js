@@ -10,6 +10,7 @@ import { LINGER, readList, settle } from './todo.js';
 import { unread } from './news.js';
 import { supportBar, loginBar } from './support.js';
 import { CSS } from './styles.js';
+import { canGive, dayList, hourList, units } from './forecast.js';
 import { HomeDate as Date, setZone, zoneName, zoneNow } from './zone.js';   // dates and times in the home's time zone
 
 /* Home Assistant's weather names on the left, our scenes on the right */
@@ -25,7 +26,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 class FamilyWallPanel extends HTMLElement {
   constructor() {
     super();
-    this.events = []; this.forecast = []; this.pics = {}; this.asked = {}; this.taps = {}; this.volumes = {}; this.lists = {}; this.ticks = {}; this.server = null; this.sig = '';
+    this.events = []; this.forecast = []; this.hourly = []; this.outlook = []; this.pics = {}; this.asked = {}; this.taps = {}; this.volumes = {}; this.lists = {}; this.ticks = {}; this.server = null; this.sig = '';
   }
   get hass() { return this._hass; }
   get setup() { return this.server.setup; }
@@ -80,10 +81,30 @@ class FamilyWallPanel extends HTMLElement {
     const was = this.server?.setup; this.server = m; const now = m.setup, moved = this.useZone();
     if (moved || String(was?.calendars) !== String(now.calendars)) { this.events = this.events.filter(e => now.calendars.includes(e.p)); this.loadEvents(); }
     if (was?.weather !== now.weather) {    // follow a different forecast
-      this.unfollow('forecast'); this.forecast = [];
-      if (now.weather) this.follow('forecast', f => { this.forecast = f.forecast || []; this.push(); }, { type: 'weather/subscribe_forecast', forecast_type: 'daily', entity_id: now.weather });
+      this.unfollow('forecast'); this.unfollow('hourly'); this.forecast = []; this.hourly = []; this.outlook = []; this.askedOutlook = 0; this.gives = null;
     }
     this.layout(); this.push();
+  }
+
+  /* Listen to the forecasts that the chosen weather service has. Which ones is only known once Home
+     Assistant has started that service, so this is checked each time something changes. */
+  followWeather() {
+    const id = this.setup.weather, w = id && this._hass.states[id]; if (!w || (this.gives && w.state === 'unavailable')) return;
+    const can = canGive(w.attributes.supported_features || 0), key = JSON.stringify([id, can]); if (key === this.gives) return;
+    this.gives = key; this.unfollow('forecast'); this.unfollow('hourly'); this.forecast = []; this.hourly = [];
+    this.waiting = !!can.days;             // the first answer is on its way
+    const ask = type => ({ type: 'weather/subscribe_forecast', forecast_type: type, entity_id: id });
+    if (can.days) this.follow('forecast', f => { this.forecast = f.forecast || []; this.waiting = false; this.push(); }, ask(can.days));
+    if (can.hours) this.follow('hourly', f => { this.hourly = f.forecast || []; this.push(); }, ask('hourly'));
+  }
+  /* Get the longer forecast, but only when this one has fewer than ten days or no hours. Once an hour, or after ten minutes if it failed. */
+  loadOutlook(short) {
+    if (!short || this.waiting || !this.gives || this.mode !== 'wall' || Date.now() < (this.askedOutlook || 0)) return;
+    this.askedOutlook = Date.now() + 600000; const id = this.setup.weather;
+    this._hass.callWS({ type: 'family_wall/outlook' }).then(r => {
+      if (id !== this.setup?.weather || !r.steps.length) return;
+      this.outlook = r.steps; this.askedOutlook = Date.now() + 3600000; this.push();
+    }).catch(() => { /* asked again in ten minutes */ });
   }
 
   /* The time zone chosen in setup, or else Home Assistant's own. Whole-day events begin at the
@@ -300,12 +321,17 @@ class FamilyWallPanel extends HTMLElement {
     if (this.page) return this.page.refresh();
     if (this.mode === 'wait' && this.server) return this.waitBar();
     if (!this.wall || !this.server) return;
+    this.followWeather();
     const h = this._hass, st = h.states, items = this.labeled(), rooms = {};
     for (const x of items.filter(x => x.dom !== 'camera')) (rooms[x.area] ||= []).push({ id: x.id, name: this.name(x), icon: x.dom === 'light' ? 'bulb' : 'plug', on: x.s.state === 'on', ok: x.s.state !== 'unavailable' });
     const cams = items.filter(x => x.dom === 'camera').map(x => { this.picture(x.id); const t = x.s.attributes, ts = /[?&]ts=(\d{10})/.exec(t.thumbnail || ''), when = ts ? new Date(ts[1] * 1000) : t.triggered_at || t.image_updated ? new Date(t.triggered_at || t.image_updated) : null; return { id: x.id, name: this.name(x), src: this.pics[x.id]?.url, when: when && !isNaN(when) ? when : null, still: this.sleepy(x.id) }; }).sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
     const w = st[this.setup.weather], a = w?.attributes, good = w && !['unavailable', 'unknown'].includes(w.state), r = v => v == null ? null : Math.round(v);
-    const days = this.forecast.slice(0, 5).map((f, i) => { const d = new Date(f.datetime); return { ic: ICON[SCENE[f.condition]] || 'cloud', hi: r(f.temperature), lo: r(f.templow), label: d.toDateString() === new Date().toDateString() ? 'Today' : d.toLocaleDateString('en-US', { weekday: 'short' }) }; });
-    const elev = st['sun.sun']?.attributes.elevation ?? 30;
+    // The next 24 hours and 10 days, for when the weather fills the screen. The card itself shows the first five days.
+    const now = new Date(), sun = st['sun.sun']?.attributes, u = units(a?.temperature_unit, a?.precipitation_unit), icon = (c, dark) => { const i = ICON[SCENE[c]] || 'cloud'; return dark && (i === 'sun' || i === 'cloud') ? `${i}Night` : i; };
+    const hours = hourList(this.hourly, this.outlook, now, u, sun?.next_rising ? { rise: new Date(sun.next_rising), set: new Date(sun.next_setting) } : null).map(x => ({ ...x, ic: icon(x.condition, x.night), temp: r(x.temp) }));
+    const days = dayList(this.forecast, this.outlook, now, u).map(x => ({ ...x, ic: icon(x.condition), hi: r(x.hi), lo: r(x.lo), label: x.date.toDateString() === now.toDateString() ? 'Today' : x.date.toLocaleDateString('en-US', { weekday: 'short' }) }));
+    this.loadOutlook(!!good && (!hours.some(x => !x.more) || days.filter(x => !x.more).length < 10));
+    const elev = sun?.elevation ?? 30;
     const al = this.server.alerts[0], until = al?.until && new Date(al.until);
     // Hurricane warnings start long before the wind does. Show the hurricane only once it is really blowing.
     const mph = (a?.wind_speed ?? 0) * ({ 'km/h': .621, 'm/s': 2.237, kn: 1.151, 'ft/s': .682 }[a?.wind_speed_unit] ?? 1);
@@ -313,7 +339,7 @@ class FamilyWallPanel extends HTMLElement {
     if (al?.scene === 'hurricane' ? mph >= 39 : al?.scene) cond = al.scene;
     const data = {
       cond, phase: elev < -6 ? 'night' : elev < 8 ? 'sunset' : 'day',
-      wx: good ? { t: r(a.temperature), text: WORDS[w.state] || w.state, hi: days[0]?.hi, lo: days[0]?.lo, days } : null,
+      wx: good ? { t: r(a.temperature), text: WORDS[w.state] || w.state, ...(days[0]?.label === 'Today' && { hi: days[0].hi, lo: days[0].lo }), days, hours, rainUnit: a.precipitation_unit || 'mm' } : null,
       alert: al ? { id: al.id, title: al.event, scene: al.scene, sub: [al.instruction, until && `Until ${until.toLocaleString('en-US', { hour: 'numeric', minute: '2-digit', ...(until - Date.now() > 72e6 ? { weekday: 'short' } : {}) })}`].filter(Boolean).join('. ') } : null,
       update: h.user?.is_admin ? this.updateInfo() : null,
       support: this.support(), logins: this.server.logins || [], owner: !!h.user?.is_owner,

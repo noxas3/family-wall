@@ -27,6 +27,20 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;touch-actio
 #wall.full #main{grid-column:2}
 #wall.full.flip #main{grid-column:1}
 #wall.full #wx{right:auto;width:470px}#wall.full #clock b,#wall.full #clock b.long{font-size:170px;padding:0}#wall.full #alert{top:300px;right:auto;width:520px}
+/* The hourly and 10-day forecast, beside the clock while the weather fills the screen. Taps go through it to the
+   button underneath, except on the hours, which can be swiped. No blur behind it: that is too slow on a small computer. */
+#fc{position:absolute;left:600px;right:32px;top:28px;bottom:28px;display:flex;flex-direction:column;gap:16px;pointer-events:none;color:#fff;font-size:calc(21px*var(--z));line-height:1.15}
+#fc section{background:rgba(5,24,31,.74);border-radius:22px;padding:14px 22px}#wall #fc h3{margin:0 0 8px;font-size:calc(19px*var(--z));font-weight:600}#fc h3::before{content:none}
+#hours{display:flex;overflow-x:auto;scrollbar-width:none;pointer-events:auto;margin:0 -22px;padding:0 12px;-webkit-mask:linear-gradient(90deg,#000 88%,transparent);mask:linear-gradient(90deg,#000 88%,transparent)}
+#hours>div{flex:none;width:calc(76px*var(--z));text-align:center;font-weight:600}#hours>div:last-child{margin-right:60px}#hours span{font-size:calc(18px*var(--z));white-space:nowrap}#hours svg{display:block;margin:6px auto;width:40px;height:40px}#hours b{display:block;font-size:calc(24px*var(--z))}
+#fc small{color:#a9e2f7;font-size:calc(18px*var(--z));font-weight:600;white-space:nowrap}#hours small{display:block;min-height:1.2em;margin-top:2px;font-size:calc(16px*var(--z))}
+.fcd{flex:1;min-height:0;display:flex;flex-direction:column}.fcd>div{flex:1;min-height:0;display:flex;flex-direction:column}
+.fcd>div>div{flex:1 1 0;max-height:84px;min-height:0;display:grid;grid-template-columns:calc(72px*var(--z)) calc(76px*var(--z)) 48px calc(86px*var(--z)) calc(52px*var(--z)) minmax(0,1fr) calc(52px*var(--z));align-items:center;gap:12px}.fcd>div>div+div{border-top:1px solid rgba(255,255,255,.2)}
+.fcd svg{width:38px;height:38px;max-height:100%}.fcd b{font-weight:700}.fcd i{font-style:normal;font-weight:600;text-align:right}.fcd b:last-child{text-align:left}
+/* Each bar shows its part of one long line that runs from cold to warm */
+.fcd u{height:10px;border-radius:99px;background:rgba(255,255,255,.2);text-decoration:none}.fcd s{display:block;height:100%;background:linear-gradient(90deg,#7fd0ee,#ffe08a 55%,#ff9b5c);clip-path:inset(0 var(--b) 0 var(--a) round 99px)}
+#fc p{margin:0;display:flex;justify-content:space-between;font-size:calc(17px*var(--z));font-weight:600}#fc p span{background:rgba(5,24,31,.74);border-radius:99px;padding:5px 16px}
+#wall.fcon #wx .days{display:none}
 #alert{position:absolute;left:28px;right:28px;top:214px;background:#c4161c;color:#fff;border-radius:16px;padding:12px 18px;font-size:calc(22px*var(--z,1));line-height:1.2;font-weight:700}
 #alert span{display:block;font-size:calc(18px*var(--z,1));font-weight:500;margin-top:2px}
 #flash{position:absolute;inset:0;background:#dfe9ff;opacity:0;pointer-events:none;z-index:3}

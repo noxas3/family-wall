@@ -1,5 +1,14 @@
 # What changed
 
+## 0.15.0 (2026-12-31)
+
+- **Hourly and 10-day forecast:** tap the clock and weather, and the full screen now shows the next 24 hours
+  and the next 10 days, with the chance of rain and each day's low and high. Swipe the hours to see
+  later ones, and tap anywhere to go back.
+- Home Assistant's own forecast is used first. Most stop after 6 or 7 days, so the days after that come from
+  MET Norway, free and without an account.
+- **National Weather Service forecasts** now work. Before, the wall showed no days for them.
+
 ## 0.14.0 (2026-12-31)
 
 - **What's new:** after an update, a page like this one pops up with what changed. Tap Got it and it stays
