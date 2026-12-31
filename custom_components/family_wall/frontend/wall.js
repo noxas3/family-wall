@@ -12,6 +12,7 @@
                tick(list, key, done) ticks a to-do on or off, addTodo(list, text) adds one,
                watch(id or null) when a camera is opened or closed,
                phoneLink() gives the address for the QR code,
+               newsRead() remembers that this person has read what's new,
                update {check(), install(), restart()} for the owner,
                support(hours) lets support in, or keeps them out with 0,
                login(id, keep) keeps a new login or switches it off, for the owner,
@@ -28,6 +29,7 @@ import { nowPlaying } from './music.js';
 import { createShow, nextEvent } from './photos.js';
 import { dueText, left, onCard, onPage, personFor } from './todo.js';
 import { CARDS, arrange, choices, describe, keep, move, swap, tidyLayout } from './layout.js';
+import { newsPage, newsPopup } from './news.js';
 import { supportBar, supportPage, loginBar, loginList } from './support.js';
 
 export const EMPTY = {
@@ -44,6 +46,7 @@ export const EMPTY = {
   photos: null,                          // the slideshow's album: {from, title, ids, problem, busy, daily}. null: none connected.
   todos: [],                             // the to-do lists, see readList in todo.js, each with a color. Empty: no card.
   update: null,                          // see readUpdate in update.js. Owner only.
+  running: '', news: null,               // the version that is running, and {at, due}: the notes this person has not read, see news.js
   support: null,                         // see support.js. mine: true when support is the one looking
   logins: [], owner: false,              // new logins: {id, name, admin, state}. owner: this person can decide
 };
@@ -106,7 +109,7 @@ const HTML = `
   <div id="live" hidden></div><div id="flash"></div><div id="net" role="status"></div>
   <button id="sleep" hidden aria-label="Wake the screen"></button>
 </div></div></div>
-<div id="phone"><div id="psup"></div><h1>Family wall settings</h1><p class="note">Changes show on the wall right away.</p><div id="ph"></div></div>`;
+<div id="phone"><div id="psup"></div><h1>Family wall settings</h1><p class="note">Changes show on the wall right away.</p><div id="ph"></div></div><dialog id="news" aria-labelledby="newsh"></dialog>`;
 
 /* ---------- Small helpers ---------- */
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');   // makes names and event titles safe to show
@@ -174,7 +177,7 @@ export function createWall(host, api, mode = 'wall') {
   let filter = new Set();                  // people hidden by tapping their name
   let tab = 'look', open = false, before = '', idle = 0;
   let pad = null;                          // PIN pad: {mode:'enter'|'new', digits, msg} or null
-  let overlay = null;                      // {type:'cam', id, busy} | {type:'all'} | {type:'day', date} or null
+  let overlay = null;                      // {type:'cam', id, busy} | {type:'all'} | {type:'day', date} | {type:'news'} or null
   let full = false, fullTimer = 0, takeover = null, seenAlert = null, wasFull = false;   // wasFull: someone had opened the weather before the alert did
   let showing = false, touched = Date.now();   // is the slideshow filling the screen, and when was the wall last touched
   let awakeUntil = 0, lastDay = new Date().getDate();
@@ -202,8 +205,29 @@ export function createWall(host, api, mode = 'wall') {
     $('clock').innerHTML = `<b class="${a.length > 4 ? 'long' : ''}">${a}${b ? `<small>${b}</small>` : ''}</b><span>${now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</span>`;
     $('sleep').innerHTML = `${a}<small>Tap to wake</small>`;
     $('sleep').hidden = !(night() || host.previewNight);
+    popNews(now);
     slides(now);
     if (now.getDate() !== lastDay) { lastDay = now.getDate(); draw(); }          // move "Today" at midnight
+  };
+
+  /* ---------- What's new after an update ----------
+     Pops up until someone taps Got it. The wall is always on, so the page also goes away when nobody has touched
+     the wall for two minutes (see wake), and comes back at the next touch. It waits for three quiet seconds, so
+     it never gets in the way of someone who is tapping. Alerts, the night screen and settings come first. */
+  let newsDone = '';                       // the version whose notes were just closed here, before Home Assistant has answered
+  const newsDue = () => api.newsRead && newsDone !== D.running && D.news?.due.length ? D.news.due : null;
+  const newsHtml = due => newsPopup(due, D.news.at, api.update ? 'Updates' : 'What’s new');
+  const popNews = now => {
+    const quiet = now - touched;
+    if (!newsDue() || quiet < 3000 || quiet > 110000 || held || overlay || open || full || showing || D.alert || !$('sleep').hidden) return;
+    overlay = { type: 'news' }; drawOverlay(); wake(); root.querySelector('#live [data-act=newsok]')?.focus({ preventScroll: true });
+  };
+  const closeNews = () => { newsDone = D.running; api.newsRead().catch(() => {}); if (mode === 'wall') { overlay = null; drawOverlay(); } else $('news').close(); };   // if it was not saved, it shows once more after the next reload
+  /* The same on a phone, over the settings */
+  const phoneNews = () => {
+    const box = $('news'), due = newsDue();
+    if (!due) { if (box.open) box.close(); return; }
+    putKeep(box, newsHtml(due)); if (!box.open) { box.showModal(); box.querySelector('[data-act=newsok]').focus({ preventScroll: true }); }
   };
 
   /* ---------- Photo slideshow ----------
@@ -360,10 +384,11 @@ export function createWall(host, api, mode = 'wall') {
   /* ---------- Things that open over the wall ---------- */
   const drawOverlay = () => {
     if (overlay?.type !== 'cam') api.watch?.(null);
-    const el = $('live'); el.hidden = !overlay; if (overlay?.type !== 'todo') el.shownHtml = null; if (!overlay) { el.innerHTML = ''; return; }
+    const el = $('live'); el.hidden = !overlay; if (!['todo', 'news'].includes(overlay?.type)) el.shownHtml = null; if (!overlay) { el.innerHTML = ''; return; }
     const close = '<button id="shut">Close</button>';
     if (overlay.type === 'cam') { const c = D.cams.find(x => x.id === overlay.id); if (!c) { overlay = null; return drawOverlay(); } el.innerHTML = `${camHtml(c)}${overlay.busy ? `<div class="busy" role="status">${esc(overlay.busy)}</div>` : ''}${close}`; }
     else if (overlay.type === 'all') { const c = cams(), k = c.length > 4 ? (c.length > 9 ? 4 : 3) : 2, rows = Math.ceil(c.length / k); el.innerHTML = `<div class="grid" style="--n:${k};--h:${Math.min(380, Math.floor((760 - 18 * (rows - 1)) / rows))}px">${c.map(x => camHtml(x)).join('')}</div>${close}`; }
+    else if (overlay.type === 'news') { const due = newsDue(); if (!due) { overlay = null; return drawOverlay(); } putKeep(el, `<div class="sheet newsp" role="dialog" aria-labelledby="newsh">${newsHtml(due)}</div>`); return; }
     else if (overlay.type === 'todo') { const list = todos(); if (!list.length) { overlay = null; return drawOverlay(); }
       putKeep(el, `<div class="sheet todos"><h2>To-do</h2><div class="cols" data-keep>${list.map(t => `<div data-keep>${todoList(t, onPage(t))}</div>`).join('')}</div><p class="empty">To add something, open Family wall on a phone, or To-do lists in the Home Assistant app.</p></div>${close}`); return; }
     else { const d = addDays(new Date(), overlay.day), ev = dayEvents(d), ps = people(); el.innerHTML = `<div class="sheet"><h2>${d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</h2>${ev.map(e => evHtml(e, d, ps)).join('') || '<p class="empty">Nothing planned</p>'}</div>${close}`; }
@@ -467,7 +492,9 @@ export function createWall(host, api, mode = 'wall') {
     if (u.offered) return grp(`Version ${esc(u.offered)} is ready`, now + button('upinstall', 'Update', true) + say, 'Your calendars, cameras, lights and colors are kept.');
     return grp(u.reachable ? 'Family Wall is up to date' : 'GitHub cannot be reached right now', now + (u.repo ? button('upcheck', 'Check for updates') : '') + say, 'Home Assistant also checks by itself about every two days.');
   };
-  if (api.update) PAGES.updates = ['Updates', updates];
+  /* Every version so far. The owner has it under the update button, everyone else on a page of its own. */
+  if (api.update) PAGES.updates = ['Updates', () => updates() + newsPage(D.running)];
+  else PAGES.news = ['What’s new', () => newsPage(D.running)];
   /* ---------- Support access ----------
      supBusy: waiting for Home Assistant. supNote: how the last tap went. supSure: Stop was tapped once. */
   let supBusy = false, supNote = '', supSure = false, supTimer = 0;
@@ -526,6 +553,7 @@ export function createWall(host, api, mode = 'wall') {
     const o = Object.fromEntries([...el.children].map(d => [d.dataset.page, d.open])), first = !el.children.length;
     el.innerHTML = pages.map(([k, p], i) => `<details data-page="${k}"${(first ? !i : o[k] ?? k === 'todo') ? ' open' : ''}><summary>${p[0]}</summary>${p[1]()}</details>`).join('');
     for (const [id, v] of words) if ($(id)) $(id).value = v;
+    phoneNews();
   };
   const draw = () => { if (gone) return; if (held) { owed = true; return; } mode === 'wall' ? drawWall() : phone(); };
 
@@ -596,6 +624,7 @@ export function createWall(host, api, mode = 'wall') {
     else if (d.setupStep) { if (open) closeSet(); api.openSetup(d.setupStep); }
     else if (d.act === 'setup' || d.act === 'factory' || d.act === 'rooms' || d.act === 'pics' || d.act === 'support') { if (open) closeSet(); api.openSetup({ factory: 'reset', rooms: 'dev', pics: 'pics', support: 'sup' }[d.act]); }
     else if (d.act?.startsWith('up')) doUpdate(d.act.slice(2));       // upcheck, upinstall, uprestart
+    else if (d.act === 'newsok') closeNews();
     else if (d.act === 'close') closeSet();
     else if (d.act === 'undo') { S = { ...structuredClone(DEFAULTS), ...JSON.parse(before) }; layDone(); change(); }
     else if (d.act === 'reset') { if (d.sure) { S = structuredClone(DEFAULTS); filter = new Set(); layDone(); change(); } else { d.sure = 1; t.textContent = 'Tap again to reset'; } }
@@ -632,6 +661,7 @@ export function createWall(host, api, mode = 'wall') {
   const onError = e => { if (e.target.matches?.('.art img')) e.target.remove(); };           // a cover that cannot load leaves the music note
   root.addEventListener('click', onClick); root.addEventListener('input', onInput); root.addEventListener('submit', onSubmit); root.addEventListener('error', onError, true);
   root.addEventListener('focusout', () => setTimeout(() => { if (gone) return; if (held) owed = true; else mode === 'wall' ? sheet() : phone(); }));
+  $('news').addEventListener('cancel', e => { e.preventDefault(); closeNews(); });        // the Back button or Esc counts as Got it
   root.addEventListener('pointerdown', down); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
 
   /* ---------- Fit the 1600 x 900 design to whatever screen it is on ---------- */

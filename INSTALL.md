@@ -23,6 +23,8 @@ Assistant's config folder, restart, then do step 5. You then have to copy in eac
 
 As the owner, open **Family wall > Updates** on a phone. Tap **Update**, then **Restart to
 finish**. The wall comes back by itself on the new version, with everything kept.
+A page then pops up with what's new, once on the wall and once on each phone. **Family wall > Updates**
+lists every version so far.
 
 Home Assistant looks for new versions of Family Wall about every two days. **Check for updates**
 looks right away. Updates also appear under Settings in Home Assistant.

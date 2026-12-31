@@ -1,6 +1,14 @@
 # What changed
 
-## 0.13.0
+## 0.14.0 (2026-12-31)
+
+- **What's new:** after an update, a page like this one pops up with what changed. Tap Got it and it stays
+  away until the next update. One tap on the wall is enough for everybody, and each person sees it once on their phone.
+- If nobody is near the wall, the page makes room for the calendar after two minutes and comes back at the
+  next touch. Storm alerts and the night screen come first.
+- **Every version so far** is listed in settings, under What's new. For the owner that is on the Updates page.
+
+## 0.13.0 (2026-12-31)
 
 - **Choose where the cards sit:** Settings > Layout shows a small picture of the wall. Tap a card, then tap
   one of the dashed spots to put it there. It works on the wall and on a phone.
@@ -10,14 +18,14 @@
 - Undo a move with one tap, or go back to the standard layout. Nothing moves until you change it.
 - The choice for the clock and weather side moved from Appearance to Layout.
 
-## 0.12.1
+## 0.12.1 (2026-12-30)
 
 - **Christmas tree:** its lights and star now stay on the tree when it bends in a thunderstorm or strong
   wind. Before, the tree leaned out from under them.
 - **Calendar after a storm alert:** events no longer stay hidden behind "+2 more" when there is room for
   them. This could last up to five minutes after the weather had filled the screen.
 
-## 0.12.0
+## 0.12.0 (2026-12-30)
 
 - **Google Calendar:** connect Google calendars next to Apple ones, under Family wall > Setup > Calendars.
   Paste each calendar's private link from Google. No Google password or developer account is needed.
@@ -27,19 +35,19 @@
   was set to another time zone shows the right clock, event times and night hours after this update.
 - To use a different one, open Family wall > Setup > Time zone and pick it from the list.
 
-## 0.10.2
+## 0.10.2 (2026-12-29)
 
 - **Text size:** Large now makes text 25% bigger across the wall: the date, weather, calendar, lights,
   to-dos and cameras. Before, only events and lights grew, and only a little.
 - The settings page grows too, on the wall and on a phone, so you see the change as you tap it.
 
-## 0.10.1
+## 0.10.1 (2026-12-29)
 
 - **Check for new photos once a day:** Settings > Photos now lets you choose between every hour and
   once a day. It stays on every hour until you change it.
 - A photo that cannot be opened no longer makes the wall check the album every ten minutes.
 
-## 0.10.0
+## 0.10.0 (2026-12-29)
 
 - **Photo slideshow:** the wall can show the photos of an iCloud shared album. Connect one under
   Family wall > Setup > Photo slideshow. Homes without an album see no change.
@@ -55,7 +63,7 @@
   artist and the room, with play, pause and volume. Homes without a HomePod see no change.
 - Switch the card off, or choose which HomePods it includes, in Settings > Devices.
 
-## 0.7.0
+## 0.7.0 (2026-12-29)
 
 - **Real moon:** the moon at night shows tonight's actual phase, from a thin crescent to full.
 - **Events over several days** are now one bar across the days, such as a trip or a school break. A
@@ -63,7 +71,7 @@
 - **Change your setup:** Family wall > Setup now lists every step with what is chosen, for the owner.
   Tap calendars, cameras, lights, weather or a login to change only that, then Done.
 
-## 0.6.0
+## 0.6.0 (2026-12-29)
 
 - **Support access:** choose Settings > Support on the wall to let your installer sign in for an hour,
   a day or 7 days. It switches itself off afterward, and you can stop it at any time.
@@ -72,7 +80,7 @@
   made at any other time shows a notice on the wall, and the owner can keep it or switch it off.
 - The owner creates the support login in setup, under Support. It stays off until someone allows it.
 
-## 0.5.0
+## 0.5.0 (2026-12-29)
 
 - **Updates:** the owner can now check for, download and finish updates under Family wall > Updates.
 - Family Wall can be installed from Home Assistant's Marketplace.
