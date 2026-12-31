@@ -105,6 +105,20 @@ the latitude. To turn this off: Settings > Appearance > Follow the seasons.
 The rules and their numbers are in `season.py`. They fit a typical mix of leafy trees, so expect
 them to be off by a week or two from any one tree.
 
+## Move the cards
+
+On the wall or a phone, open Settings > **Layout**. It shows a small picture of the wall.
+
+1. Tap the card you want to move. It is filled in with color.
+2. Tap a dashed spot marked **Here**. If that area is full, tap a card marked **Swap** to trade places.
+
+- Photos, lights, music, to-dos and cameras go beside the calendar or under it. Up to three fit under it.
+  Beside it, three fit, or four when nothing is under the calendar.
+- Tap the calendar, or the clock and weather, to move it to the other side. The calendar always takes
+  the space that is left.
+- **Undo this move** takes back the last change, and **Use the standard layout** puts everything back.
+- Only cards that are set up and switched on are in the picture.
+
 ## Support access
 
 This lets the home decide when the installer can sign in to its Home Assistant.

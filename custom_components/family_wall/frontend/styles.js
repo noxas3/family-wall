@@ -73,7 +73,7 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;touch-actio
 #wall .dev.on{background:var(--ac);color:var(--ai);box-shadow:none}.dev.on i{color:inherit}
 #wall #off{margin-top:auto;height:58px;border-radius:14px;background:var(--ik);color:var(--cd);font-size:calc(21px*var(--z,1));font-weight:700;text-align:center}
 #wall #cams.bar{height:68px}#cams.bar .allc{display:flex;align-items:center;justify-content:center;gap:12px;font-size:calc(22px*var(--z))}#cams.bar svg{width:30px;height:30px}
-#row{grid-column:1/-1;display:flex;gap:18px}#cams{flex:1;min-width:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;height:212px}
+#row{grid-column:1/-1;display:flex;gap:18px;height:212px}#row.slim{height:auto}#cams{flex:2;min-width:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
 #wall .cam{position:relative;border-radius:22px;overflow:hidden;padding:0}
 .cam svg{position:absolute;inset:0;width:100%;height:100%}
 .cam span{position:absolute;left:14px;bottom:12px;background:rgba(5,20,24,.78);color:#fff;font-size:calc(20px*var(--z,1));font-weight:600;padding:5px 14px;border-radius:99px}
@@ -83,17 +83,18 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;touch-actio
 #wall #sleep{position:absolute;inset:0;z-index:4;background:#000;color:#6d6257;text-align:center;font-size:210px;font-weight:600;letter-spacing:-.04em;width:100%}
 #sleep small{display:block;font-size:calc(30px*var(--z,1));letter-spacing:0;font-weight:500}
 #wall #gear{width:56px;height:56px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--ln);display:grid;place-items:center}#gear svg{width:30px;height:30px}
-/* The column on the right: lights, then the HomePod card. Without lights the card is a strip under the calendar. */
-#side{display:flex;flex-direction:column;gap:18px;min-height:0}#side #home{flex:1;min-height:0}
+/* The column beside the calendar. In the standard layout the HomePod card is a strip under the calendar when it is the only card here. */
+#main.left{grid-template-columns:300px minmax(0,1fr)}#main.left #side{order:-1}
+#side{display:flex;flex-direction:column;gap:18px;min-height:0}#side #home{flex:1;min-height:168px}#wall.sup #side #home{min-height:130px}
 #play{flex:none;max-height:min(350px,56%);overflow:auto;scrollbar-width:none;background:var(--cd);border-radius:22px;padding:16px;display:grid;gap:16px}
 .song{display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;align-items:center}.song+.song{border-top:2px solid var(--ln);padding-top:16px}
 .art{position:relative;width:72px;height:72px;border-radius:12px;overflow:hidden;background:var(--ln);color:var(--mu);display:grid;place-items:center}.art svg{width:34px;height:34px}.art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .what{line-height:1.2;font-size:calc(17px*var(--z))}.what>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.what b{font-size:calc(20px*var(--z));font-weight:700}.what small{font-size:calc(16px*var(--z));color:var(--mu)}
 .keysm{grid-column:1/-1;display:flex;align-items:center;gap:8px}.keysm output{flex:1;text-align:center;font-size:calc(19px*var(--z,1));font-weight:600;font-variant-numeric:tabular-nums}
 #wall .keysm button{flex:none;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;box-shadow:inset 0 0 0 2px var(--ln)}#wall .keysm .go{background:var(--ac);color:var(--ai);box-shadow:none;margin-right:auto}.keysm svg{width:26px;height:26px}
-.nohome #play{grid-template-columns:repeat(auto-fit,minmax(480px,1fr));max-height:120px;padding:12px 16px}.nohome .song{grid-template-columns:72px minmax(0,1fr) auto}.nohome .song+.song{border:0;padding:0}.nohome .keysm{grid-column:auto}.nohome .keysm output{min-width:64px}
+#side.strip #play,#row.slim #play{grid-template-columns:repeat(auto-fit,minmax(480px,1fr));max-height:120px;padding:12px 16px}:is(.strip,.slim) .song{grid-template-columns:72px minmax(0,1fr) auto}:is(.strip,.slim) .song+.song{border:0;padding:0}:is(.strip,.slim) .keysm{grid-column:auto}:is(.strip,.slim) .keysm output{min-width:64px}
 /* The photo card, and photos over the whole screen. Photos fade in over the last one. */
-#wall #pics{position:relative;flex:0 1 200px;min-height:110px;width:100%;border-radius:22px;overflow:hidden;background:var(--cd);padding:0;color:var(--mu)}#side.solo #pics{flex:1}#wall #row #pics{flex:none;width:300px;height:212px}
+#wall #pics{position:relative;flex:0 1 200px;min-height:110px;width:100%;border-radius:22px;overflow:hidden;background:var(--cd);padding:0;color:var(--mu)}#side.loose #pics{flex:1}#wall #row #pics{flex:none;width:300px;height:100%}#wall #row.one #pics{flex:1}
 #pics span{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:16px;font-size:calc(20px*var(--z,1));font-weight:600}
 .frames{position:absolute;inset:0}.frames img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity 1.2s}.frames img.lit{opacity:1}.frames img.whole{object-fit:contain;background:#0a0f11}
 #wall #show{position:absolute;inset:0;z-index:3;width:100%;padding:0;background:#0a0f11;color:#fff}
@@ -101,6 +102,15 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;touch-actio
 #show b{font-size:130px;line-height:1;font-weight:700;letter-spacing:-.04em;font-variant-numeric:tabular-nums}#show small{font-size:40px;letter-spacing:0;margin-left:10px}
 #show .info span{font-size:calc(34px*var(--z));font-weight:600}#show .info i{font-style:normal;font-size:calc(30px*var(--z));font-weight:500;display:flex;align-items:center;gap:14px;margin-top:8px;max-width:100%}#show .info i:empty{display:none}
 #show em{flex:none;width:20px;height:20px;border-radius:50%;background:var(--c);box-shadow:0 0 0 2px #fff}#wall.sup #show{top:var(--bar)}
+/* Three cards above a full row: music stays low, so every list keeps a usable height */
+#side.crowd #play{max-height:174px}#side.tune #play{max-height:none;flex:1;align-content:start}
+/* Cameras in the column: one under the other */
+#side #cams{flex:0 1 auto;min-height:150px;grid-auto-rows:minmax(124px,1fr);gap:12px;overflow:auto;scrollbar-width:none;border-radius:22px}#side.loose #cams{flex:1}#wall.sup #side #cams{min-height:110px}#wall #side #cams.bar{flex:none;height:68px;min-height:68px}#side #cams:not(.bar) .allc{height:60px;align-self:end}
+/* Cards in the row under the calendar. Lists run sideways there, because the row is wide and low. */
+#row #play,#row #todo,#row #home{flex:1.3;max-height:none;min-height:0}#row:not(.slim) #play{align-content:center;flex:1}#row:not(.slim) .keysm{max-width:420px}
+#row #home{flex-direction:row;gap:14px;padding:14px 16px}#row #rooms{margin:0;height:100%;columns:210px auto;column-gap:14px;column-fill:auto;overflow:auto hidden}#row #rooms h3{break-after:avoid;margin-top:0}#row .dev{break-inside:avoid}#wall #row #off{flex:none;width:84px;height:100%;margin:0;padding:0 8px;line-height:1.2}
+#row .tds{display:grid;grid-template-columns:repeat(auto-fit,minmax(calc(230px*var(--z)),1fr));align-items:start;gap:10px 20px}#row .tds section+section{margin-top:0}
+#wall #row.slim:not(.one) #cams.bar{height:auto;flex:1}#row.slim:not(.one) #play{flex:2}
 /* The to-do card. It shares the column with the lights: each takes what it needs, and scrolls when both are long. */
 #side.both #home{flex:0 1 auto;min-height:168px;max-height:50%}#side.both #play{max-height:174px}#wall.sup #side.both #home{min-height:130px}
 #todo{flex:1 1 0;min-height:190px;background:var(--cd);border-radius:22px;padding:14px 16px 0;display:flex;flex-direction:column;overflow:hidden}#wall.sup #todo{min-height:130px}
@@ -123,7 +133,7 @@ section>h3{display:flex;align-items:center;gap:8px;margin:0 0 4px;font-size:calc
 #set{position:absolute;inset:24px;z-index:2;background:var(--cd);color:var(--ik);border-radius:22px;display:grid;grid-template-columns:270px minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;overflow:hidden;--pg:var(--cd);--pi:var(--ik);--pm:var(--mu);--pl:var(--ln);--pa:var(--ac);--pt:var(--ai)}
 #set nav{padding:24px 16px;display:flex;flex-direction:column;gap:6px;border-right:2px solid var(--ln)}
 #set nav h2{font-size:calc(30px*var(--z,1));margin:0 0 14px 14px;line-height:1.1}
-#wall #set nav button{height:60px;border-radius:14px;padding:0 16px;font-size:calc(22px*var(--z,1));font-weight:600}
+#wall #set nav button{flex:none;height:56px;border-radius:14px;padding:0 16px;font-size:calc(22px*var(--z,1));font-weight:600}
 #wall #set nav button[aria-selected=true]{background:var(--ac);color:var(--ai)}
 #set .body{padding:26px 34px;overflow:auto}
 #set .foot{grid-column:1/-1;border-top:2px solid var(--ln);padding:16px 24px;display:flex;gap:12px;align-items:center;font-size:calc(19px*var(--z,1));color:var(--mu)}
@@ -133,6 +143,17 @@ section>h3{display:flex;align-items:center;gap:8px;margin:0 0 4px;font-size:calc
 #set .grp h3{font-size:22px;margin:0 0 10px}#set .grp{margin-bottom:24px}#set .grp p{font-size:18px}
 #set .in,#set .per input[type=color]{height:56px;font-size:21px}#set .per{grid-template-columns:56px minmax(0,1fr)}#set .per input[type=color]{width:56px}
 #set .list button{font-size:21px}#set .per2{grid-template-columns:1fr 1fr}
+/* ---------- The Layout page: a small picture of the wall ----------
+   Solid boxes are cards. The one being moved is filled in, and the dashed boxes are where it can go. */
+.map{display:flex;gap:8px;min-height:340px;margin-bottom:12px;padding:10px;border-radius:16px;background:color-mix(in srgb,currentColor 12%,transparent)}
+.mstrip,.mcol,.mcal,.mmain{display:flex;flex-direction:column;gap:8px}.mstrip{flex:0 0 21%}.mmain{flex:1}.mtop{flex:1;display:flex;gap:8px}.mcal{flex:1}.mcol{flex:0 0 34%}.mrow{display:flex;gap:8px;min-height:64px}
+.map button{min-height:44px;font-weight:600}#wall .map button,.map button{text-align:center}
+#wall .mc,.mc{flex:1 1 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:4px;border-radius:12px;border:2px solid var(--pl);background:var(--pg);color:var(--pi);font-size:14px;line-height:1.15}.mc span{max-width:100%;overflow-wrap:anywhere}.mc small{display:block;font-size:.85em;text-decoration:underline}
+.mc svg{width:26px;height:26px;flex:none}#phone .mc svg{display:none}#phone .mc,#phone .spot{font-size:12px;padding:0}#phone .mrow{gap:5px}#phone .mrow .spot:not(:only-child){flex-basis:36px;border-width:2px}#phone .mc span{overflow-wrap:normal}@media(max-width:350px){#phone .mc,#phone .mrow .spot{font-size:11px;border-width:1px}}#phone .mstrip{flex-basis:17%}
+#wall .mc.up,.mc.up{background:var(--pa);border-color:var(--pi);color:var(--pt);box-shadow:0 0 0 2px var(--pi)}#wall .mc.new,.mc.new{border-color:var(--pi);box-shadow:0 0 0 2px var(--pi)}#wall .mc.trade,.mc.trade{border:2px dashed var(--pi)}
+#wall .spot,.spot{flex:0 0 44px;padding:0;border:3px dashed var(--pi);border-radius:12px;background:color-mix(in srgb,var(--pa) 30%,var(--pg));color:var(--pi);font-size:14px}.mrow .spot:only-child,.mcol .spot:only-child{flex:1}
+.msay{min-height:3em}#phone .msay{min-height:4.5em}#phone .msay,#set .msay{margin:0 0 10px;color:inherit}
+#wall .map{min-height:480px}#wall .mcol .mc{flex-direction:row;gap:10px}#wall .map button{font-size:19px}#wall .spot{flex-basis:62px}#wall .mrow{min-height:96px}
 /* PIN pad */
 #set .pin{grid-column:1/-1;display:grid;place-content:center;justify-items:center;gap:20px;text-align:center}
 .pin h2{font-size:34px;margin:0}.pin p{margin:0;font-size:20px;color:var(--mu)}
