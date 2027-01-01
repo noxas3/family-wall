@@ -3,6 +3,7 @@
    cloud = how much sky is covered (0-1), dark = how stormy the colors get (0-1),
    wind = 0-1, rain / snow = number of drops / flakes, fog = 0-1, bolt = seconds between lightning. */
 import { HomeDate as Date } from './zone.js';   // dates and times in the home's time zone
+import { LAND_COLORS, festivalScenes } from './festivals.js';   // the rest of the holiday scenes
 export const COND={
   clear:{n:'Clear',ic:'sun',cloud:0,dark:0,wind:.12},
   partly:{n:'Partly cloudy',ic:'cloud',cloud:.35,dark:0,wind:.2},
@@ -29,7 +30,7 @@ const LAND={
   july4:['#93b89c','#5f9a6b','#3b7f96','#2f5f45'],newyear:['#6476a6','#3a4b7c','#2a568f','#1a2950'],halloween:['#77679a','#54456f','#3b2f57','#1c1429'],
   christmas:['#d5e5ee','#eef5f9','#dfebf2','#1f5a3f'],thanksgiving:['#d0a95f','#c4813c','#a9642c','#7a3d1c'],easter:['#a9d6a4','#86c47c','#6bb066','#3f8a4c'],
   valentine:['#ebbccd','#dc90ac','#c56a8e','#8f3a5e'],patrick:['#95d38f','#57ad62','#388f4c','#1d6a38'],memorial:['#9dbf9a','#6fa56f','#4f8a58','#2d5f3c'],veterans:['#9dbf9a','#6fa56f','#4f8a58','#2d5f3c'],
-  juneteenth:['#b3cb98','#7fa860','#5f8f4c','#3a6634'],lunar:['#d09a94','#a85a52','#8c3a34','#5e1f1f'],eid:['#a0c8b8','#5f9d8a','#3f7f70','#1f4f47'],hanukkah:['#afc4e0','#7c9bc6','#5a7db0','#2f4f80']};
+  juneteenth:['#b3cb98','#7fa860','#5f8f4c','#3a6634'],lunar:['#d09a94','#a85a52','#8c3a34','#5e1f1f'],eid:['#a0c8b8','#5f9d8a','#3f7f70','#1f4f47'],hanukkah:['#afc4e0','#7c9bc6','#5a7db0','#2f4f80'],...LAND_COLORS};
 
 /* Starts the animation on a canvas.
    el = {canvas, wall, clock, flash}. now_() returns {cond, phase, fx, scene, paused}, and if known
@@ -229,7 +230,7 @@ const xmas=(x,y,h,w,t,c)=>{pine(x,y,h,w,t,snowy(paintIn('#1f6b47',c),.2));const 
 const cottage=(x,y,s,col,t,c,lights)=>{cx.fillStyle=paintIn(col,c);cx.fillRect(x-s*.5,y-s*.5,s,s*.6);cx.fillStyle=paintIn('#6b3b2f',c);cx.fillRect(x+s*.2,y-s*1.050,s*.14,s*.3);cx.fillStyle='#f6fafc';cx.beginPath();cx.moveTo(x-s*.66,y-s*.46);cx.lineTo(x,y-s*1.020);cx.lineTo(x+s*.66,y-s*.46);cx.fill();cx.fillStyle=lit(c)?'#ffd46e':'#4b6474';cx.fillRect(x-s*.34,y-s*.32,s*.2,s*.2);cx.fillRect(x+s*.14,y-s*.32,s*.2,s*.2);cx.fillStyle=paintIn('#7a2f2a',c);cx.fillRect(x-s*.09,y-s*.26,s*.17,s*.36);
   if(lights)for(let i=0;i<=12;i++){const k=i/12,X=x+(k-.5)*s*1.320,Y=y-s*.44-(1-Math.abs(k-.5)*2)*s*.56;cx.fillStyle=bulbs[i%4];cx.globalAlpha=Math.sin(t*2+i*1.900)>-.4?1:.35;cx.beginPath();dot(X,Y+3,s*.028+1);cx.fill()}cx.globalAlpha=1};
 const egg=(x,y,r,a,b,c)=>{cx.save();cx.translate(x,y-r);cx.rotate((x%7-3)*.06);cx.fillStyle=paintIn(a,c);cx.beginPath();cx.ellipse(0,0,r*.76,r,0,0,7);cx.fill();cx.clip();line(paintIn(b,c),r*.2);cx.beginPath();for(const q of[-.35,.3]){cx.moveTo(-r,q*r);for(let i=1;i<7;i++)cx.lineTo(-r+i*r/3,q*r+(i%2?-r*.16:r*.08))}cx.stroke();cx.restore()};
-const bunny=(x,y,s,t,p,c)=>{const j=Math.max(0,Math.sin(t*2.400+p)),Y=y-j*s*.5;cx.fillStyle=paintIn('#fffaf5',c);cx.beginPath();dot(x,Y-s*.34,s*.42,s*.34);dot(x+s*.38,Y-s*.72,s*.25);dot(x-s*.42,Y-s*.34,s*.13);cx.fill();cx.beginPath();cx.ellipse(x+s*.3,Y-s*1.150,s*.085,s*.32,-.12-j*.3,0,7);cx.ellipse(x+s*.48,Y-s*1.130,s*.085,s*.32,.16-j*.3,0,7);cx.fill();cx.fillStyle='#3b2a2a';cx.beginPath();dot(x+s*.47,Y-s*.76,s*.035);cx.fill();cx.fillStyle='#f29bb0';cx.beginPath();dot(x+s*.62,Y-s*.69,s*.04);cx.fill()};
+const bunny=(x,y,s,t,p,c,col='#fffaf5')=>{const j=Math.max(0,Math.sin(t*2.400+p)),Y=y-j*s*.5;cx.fillStyle=paintIn(col,c);cx.beginPath();dot(x,Y-s*.34,s*.42,s*.34);dot(x+s*.38,Y-s*.72,s*.25);dot(x-s*.42,Y-s*.34,s*.13);cx.fill();cx.beginPath();cx.ellipse(x+s*.3,Y-s*1.150,s*.085,s*.32,-.12-j*.3,0,7);cx.ellipse(x+s*.48,Y-s*1.130,s*.085,s*.32,.16-j*.3,0,7);cx.fill();cx.fillStyle='#3b2a2a';cx.beginPath();dot(x+s*.47,Y-s*.76,s*.035);cx.fill();cx.fillStyle='#f29bb0';cx.beginPath();dot(x+s*.62,Y-s*.69,s*.04);cx.fill()};
 const tulips=(n,y0,amp,len,ph,cols,w,t,c)=>{for(let i=0;i<n;i++){const x=(i+R[i+88])/n*W,y=ry(x,y0,amp,len,ph)+6,h=16+R[i+90]*12,b=Math.sin((t*1.200+air*6)+i)*(1.500+w*9)+w*w*12;line(paintIn('#3f8a4c',c),2.600);cx.beginPath();cx.moveTo(x,y);cx.quadraticCurveTo(x,y-h*.6,x+b,y-h);cx.stroke();cx.fillStyle=paintIn(cols[i%cols.length],c);cx.beginPath();cx.moveTo(x+b-6,y-h-9);cx.lineTo(x+b-2.500,y-h-5);cx.lineTo(x+b,y-h-11);cx.lineTo(x+b+2.500,y-h-5);cx.lineTo(x+b+6,y-h-9);cx.quadraticCurveTo(x+b+7,y-h+3,x+b,y-h+3);cx.quadraticCurveTo(x+b-7,y-h+3,x+b-6,y-h-9);cx.fill()}};
 const falling=(t,n,w,cols,shape)=>{for(let i=0;i<n;i++){const z=W+160,x=(R[i+140]*z+Math.sin(t*.9+i)*30+(t*10+air*260))%z-80,y=260+(R[i+170]*380+t*(22+R[i]*18))%380;cx.save();cx.translate(x,y);cx.rotate(Math.sin(t*1.300+i)*1.200);cx.fillStyle=cols[i%cols.length];cx.beginPath();shape(i);cx.fill();cx.restore()}};
 const banner=(t,c,w,big,cols,draw,s)=>{const n=big?4:1,y=big?470:462;for(let i=0;i<n;i++){const a=big?i/n*W:-10,b=big?(i+1)/n*W:W+10;strung(a,y,b,y,big?30:26,big?11:9,draw(cols,s,w,t,c),c)}if(big)for(let i=1;i<n;i++){line(paintIn('#6d5a4c',c),7);cx.beginPath();cx.moveTo(i/n*W,y-8);cx.lineTo(i/n*W,600);cx.stroke()}};
@@ -288,6 +289,9 @@ Object.assign(BIOME,{
   hanukkah(t,c,n,w,big){hillside(n,big);for(let i=0;i<(big?14:5);i++){const x=(i+R[i+4])/(big?14:5)*W;pine(x,ry(x,546,20,big?260:110,2.100)+4,70+R[i]*30,w,t,snowy(n[3],.4))}front(n,big);const X=W*.5,Y=ry(X,600,14,big?250:104,3.400)+10,s=big?1.700:1.150,gold=paintIn('#e2bd5a',c),k=now_().candles||1;cx.save();cx.translate(X,Y);cx.scale(s,s);line(gold,6);cx.beginPath();cx.moveTo(-24,0);cx.lineTo(24,0);cx.moveTo(0,0);cx.lineTo(0,-112);cx.stroke();cx.lineWidth=5;for(let i=1;i<5;i++){cx.beginPath();cx.arc(0,-92,i*22,0,Math.PI);cx.stroke()}
     for(let i=-4;i<5;i++){const x=i*22,y=i?-92:-112,on=!i||4-i<k;cx.fillStyle=gold;cx.fillRect(x-7,y-3,14,5);cx.fillStyle=paintIn('#f7fbff',c);cx.fillRect(x-3.500,y-25,7,23);if(on){if(lit(c))glow(x,y-34,26,'#ffcf6a',.6);const f=Math.sin(t*8+i*2)*1.200+w*4*Math.sin(t*5);cx.fillStyle='#ffb52e';cx.beginPath();cx.moveTo(x-4,y-28);cx.quadraticCurveTo(x-5,y-36,x+f,y-45);cx.quadraticCurveTo(x+5,y-36,x+4,y-28);cx.quadraticCurveTo(x,y-24,x-4,y-28);cx.fill()}}cx.restore()},
 });
+const star5=(x,y,r,col)=>{cx.fillStyle=col;cx.beginPath();for(let i=0;i<10;i++){const a=i*.6283-1.571,q=r*(i%2?.42:1);cx.lineTo(x+Math.cos(a)*q,y+Math.sin(a)*q)}cx.fill()};
+/* The scenes in festivals.js draw with the same brushes. W and air change all the time, so they are looked up when needed. */
+Object.assign(BIOME,festivalScenes({cx,R,mix,ridge,ry,dot,line,glow,shade,snowy,paintIn,lit,strung,pennant,lantern,banner,falling,hillside,front,tulips,oak,pine,pineLean,palm,grass,usflag,shine,bunny,star5,get W(){return W},get air(){return air}}));
 /* Plants on the near ground, in front of everything: [across, height] beside the calendar, then full screen */
 const NEAR={shore:[[[.15,185]],[[.1,210],[.47,250],[.56,180],[.93,240]]],desert:[[[.15,132],[.88,84]],[[.08,190],[.33,120],[.66,150],[.94,210]]],jungle:[[[.06,120],[.94,130]],[[.04,190],[.28,130],[.52,120],[.74,140],[.97,200]]],bayou:[[[.04,74],[.97,84]],[[.03,110],[.34,80],[.56,84],[.98,120]]]};
 const funnel=t=>{const n=54,fx=W>900?W*.6:W*.64,y0=235,y1=585;

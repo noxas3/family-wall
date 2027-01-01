@@ -44,6 +44,7 @@ jobs:
       - run: node tests/test_text_size.mjs
       - run: node tests/test_zone.mjs
       - run: node tests/test_scene.mjs
+      - run: node tests/test_holidays.mjs
       - run: node tests/test_layout.mjs
       - run: node tests/test_cards.mjs
       - run: node tests/test_forecast.mjs

@@ -1,5 +1,18 @@
 # What changed
 
+## 0.18.0 (2027-01-01)
+
+- **Many more holidays:** the wall now knows 52 holidays, each with its own colors and moving scene. The 38 new
+  ones range from Labor Day and Palm Sunday to Passover, Ramadan and the summer solstice.
+- **Choose by category:** in Settings > Appearance, switch Federal, Seasonal and cultural, Christian, Jewish,
+  Muslim and Pagan holidays on or off. Under Choose single holidays you can leave out any one of them.
+- The religious categories start switched off. Holidays you already had stay as they were, and the other
+  federal holidays join them.
+- **The holiday's name** now shows under the time and date.
+- When two holidays fall on the same day, both names show and the scenes take turns, an hour each.
+- Jewish and Muslim holidays now begin at 5 PM the evening before, so the first Hanukkah candle is lit on
+  the right night. Muslim dates can be a day different from your local moon sighting.
+
 ## 0.17.0 (2026-12-31)
 
 - **Choose how big each card is:** in Settings > Layout, tap a card and pick Small, Medium or Large. The

@@ -50,6 +50,8 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;touch-actio
 #wall.big #clock span{display:block;line-height:1.15;text-wrap:balance}#wall.big:not(.full) #alert{top:246px}
 #clock b small{font-size:36px;letter-spacing:0;margin-left:8px;font-weight:600}
 #clock span{font-size:calc(30px*var(--z,1));font-weight:600}
+/* The holiday's name, under the date. On the full screen it stays left of the forecast. */
+#clock em{display:block;margin-top:6px;font-style:normal;font-size:calc(25px*var(--z,1));line-height:1.15;font-weight:700;text-wrap:balance}#clock em+em{margin-top:2px}#wall.full #clock em{max-width:530px}
 #wx{position:absolute;left:36px;right:30px;bottom:24px;color:var(--og)}
 #wx .now{display:flex;align-items:center;gap:16px;margin-bottom:10px}
 #wx .now b{font-size:76px;line-height:1;font-weight:700;letter-spacing:-.03em}
@@ -220,7 +222,7 @@ legend{font-weight:700;font-size:18px;padding:0;margin-bottom:10px}
 #phone{margin-top:36px;border-top:2px solid var(--pl);padding-top:26px}#phone h1{margin-bottom:6px}
 #ph{max-width:520px;margin-top:16px}#ph>details{margin:0;padding:6px 0;border-top:2px solid var(--pl)}#ph>details:first-child{border-top:0}
 #ph summary{padding:8px 0}
-.grp{margin:0 0 20px}.grp h3{font-size:16px;margin:0 0 8px;line-height:1.3}.grp p{margin:8px 0 0;color:var(--pm);font-size:15px;max-width:60ch}
+.grp{margin:0 0 20px}.grp h4{margin:16px 0 2px;font-size:1em;line-height:1.3;color:var(--pm)}.grp h3{font-size:16px;margin:0 0 8px;line-height:1.3}.grp p{margin:8px 0 0;color:var(--pm);font-size:15px;max-width:60ch}
 .per2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 /* On/off rows */
 .list button{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;border:0;background:none;font-weight:500;text-align:left;padding:4px 0}
