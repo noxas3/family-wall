@@ -23,6 +23,7 @@ import { HomeDate as Date } from './zone.js';   // dates and times in the home's
 import { qrSvg } from './qr.js';
 import { CSS } from './styles.js';
 import { COND, createScene } from './scene.js';
+import { HOLIDAYS, CATEGORIES, DEFAULT_CATS, candlesFor, holidaysFor, inCategory, setCategory, takeTurns, tidyHolidays } from './holidays.js';
 import { moonPhase } from './moon.js';
 import { spanBars, lateNight } from './spans.js';
 import { nowPlaying } from './music.js';
@@ -54,7 +55,7 @@ export const EMPTY = {
 
 /* ---------- Homeowner choices and their starting values ---------- */
 export const DEFAULTS = { look:'coast', custom:null, scene:'shore', fx:'full', view:'week', side:'left', column:'right', layout:null, sizes:{}, text:'normal', clock:'h12', title:'Family calendar',
-  panels:{ weather:true, home:true, music:true, todo:true, photos:true }, photoIdle:'m5', photoEvery:'s30', photoCheck:'hour', camView:'tiles', hidden:[], favs:[], seasons:true, holidays:true, holOff:['hanukkah','lunar','eid'], takeover:true, sleep:true, from:22, to:6, people:{} };
+  panels:{ weather:true, home:true, music:true, todo:true, photos:true }, photoIdle:'m5', photoEvery:'s30', photoCheck:'hour', camView:'tiles', hidden:[], favs:[], seasons:true, holidays:true, holCats:DEFAULT_CATS, holOff:['lunar'], takeover:true, sleep:true, from:22, to:6, people:{} };
 export const OPT = { photoIdle:{off:'Never',m2:'2 minutes',m5:'5 minutes',m15:'15 minutes',m30:'30 minutes'}, photoEvery:{s15:'15 seconds',s30:'30 seconds',m1:'1 minute',m5:'5 minutes'}, photoCheck:{hour:'Every hour',day:'Once a day'}, camView:{tiles:'Pictures',button:'Button only',off:'Off'}, fx:{full:'Dramatic',calm:'Calm'}, scene:{shore:'Shore',hills:'Hills',peaks:'Mountains',forest:'Forest',prairie:'Prairie',desert:'Desert',bayou:'Bayou',jungle:'Jungle',polar:'Polar'}, view:{week:'Week',today:'Today and tomorrow'}, side:{left:'Left',right:'Right'}, column:{right:'Right',left:'Left'}, text:{normal:'Normal',large:'Large'}, clock:{h12:'12 hour',h24:'24 hour'} };
 const seconds = v => +v.slice(1) * (v[0] === 'm' ? 60 : 1);       // turns the choices above into seconds: s30 is 30, m5 is 300
 const PANELS = { weather:'Weather', home:'Smart home', music:'Now playing on HomePod', todo:'To-do' };
@@ -119,35 +120,6 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0)
 const same = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 
-/* ---------- Holiday colors ----------
-   on(date) says whether that date is the holiday. bg, ac and card work like custom colors.
-   To add a holiday, copy a line. Moving holidays are worked out, except Lunar New Year, which is listed until 2040. */
-const md = (m, ...days) => d => d.getMonth() === m - 1 && days.includes(d.getDate());
-const easter = d => { const y = d.getFullYear(), a = y % 19, b = y / 100 | 0, c = y % 100, e = (19 * a + b - (b >> 2) - ((b - ((b + 8) / 25 | 0) + 1) / 3 | 0) + 15) % 30, f = (32 + 2 * (b % 4) + 2 * (c >> 2) - e - c % 4) % 7, g = e + f - 7 * ((a + 11 * e + 22 * f) / 451 | 0) + 114; return d.getMonth() + 1 === (g / 31 | 0) && d.getDate() === g % 31 + 1; };
-/* Reads a date in another calendar, which browsers have built in */
-const calendars = {}, inCalendar = (name, month, day) => d => { try { const f = calendars[name] ||= new Intl.DateTimeFormat('en-u-ca-' + name, { timeZone: 'UTC', month: name === 'hebrew' ? 'long' : 'numeric', day: 'numeric' }), p = Object.fromEntries(f.formatToParts(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), 12)).map(x => [x.type, x.value])); return f.resolvedOptions().calendar === name && p.month === month && p.day === day; } catch (e) { return false; } };
-/* Lunar New Year, 2026 to 2040, as month and day. Browsers can be a day off, so these are listed. */
-const LUNAR = [217, 206, 126, 213, 203, 123, 211, 131, 219, 208, 128, 215, 204, 124, 212];
-const kislev25 = inCalendar('hebrew', 'Kislev', '25');
-export const HOLIDAYS = {
-  newyear: { n: 'New Year', on: d => md(12, 31)(d) || md(1, 1)(d), bg: '#1c2340', ac: '#ffd24a', card: 'dark' },
-  lunar: { n: 'Lunar New Year', on: d => LUNAR[d.getFullYear() - 2026] === (d.getMonth() + 1) * 100 + d.getDate(), bg: '#9b1c1f', ac: '#ffd24a', card: 'light' },
-  valentine: { n: 'Valentine’s Day', on: md(2, 14), bg: '#8a2b52', ac: '#ff8fb3', card: 'light' },
-  patrick: { n: 'St. Patrick’s Day', on: md(3, 17), bg: '#1f6b3a', ac: '#ffc94d', card: 'light' },
-  eid: { n: 'Eid al-Fitr', on: inCalendar('islamic-umalqura', '10', '1'), bg: '#14614f', ac: '#e9c46a', card: 'light' },
-  easter: { n: 'Easter', on: easter, bg: '#6a4c93', ac: '#ffd166', card: 'light' },
-  memorial: { n: 'Memorial Day', on: d => d.getMonth() === 4 && d.getDay() === 1 && d.getDate() > 24, bg: '#1d3a6e', ac: '#e5484d', card: 'light' },
-  juneteenth: { n: 'Juneteenth', on: md(6, 19), bg: '#8c1f28', ac: '#ffc94d', card: 'light' },
-  july4: { n: 'Independence Day', on: md(7, 4), bg: '#1d3a6e', ac: '#e5484d', card: 'light' },
-  halloween: { n: 'Halloween', on: md(10, 31), bg: '#3a1d4d', ac: '#ff8a1f', card: 'dark' },
-  veterans: { n: 'Veterans Day', on: md(11, 11), bg: '#1d3a6e', ac: '#e5484d', card: 'light' },
-  thanksgiving: { n: 'Thanksgiving', on: d => d.getMonth() === 10 && d.getDay() === 4 && d.getDate() > 21 && d.getDate() < 29, bg: '#7a4a1e', ac: '#ffb03b', card: 'light' },
-  christmas: { n: 'Christmas', on: md(12, 24, 25), bg: '#1d5a38', ac: '#e5484d', card: 'light' },
-  hanukkah: { n: 'Hanukkah', on: d => [0, 1, 2, 3, 4, 5, 6, 7].some(k => kislev25(new Date(d.getFullYear(), d.getMonth(), d.getDate() - k, 12))), bg: '#1d4e89', ac: '#cfd8e6', card: 'light' },
-};
-/* The holiday on this date, or null */
-export const holidayFor = (date, s) => s.holidays && Object.keys(HOLIDAYS).find(h => !s.holOff.includes(h) && HOLIDAYS[h].on(date)) || null;
-
 /* Keeps only saved choices that make sense, so one damaged value can never stop the wall from drawing */
 const tidy = raw => {
   const s = structuredClone(DEFAULTS), r = raw && typeof raw === 'object' ? raw : {}, plain = v => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -156,6 +128,7 @@ const tidy = raw => {
     if (k === 'custom') { if (plain(v) && HEX.test(v.bg) && HEX.test(v.ac)) s.custom = { bg: v.bg, ac: v.ac, card: v.card === 'dark' ? 'dark' : 'light' }; }
     else if (k === 'layout') s.layout = tidyLayout(v);
     else if (k === 'sizes') s.sizes = tidySizes(v);
+    else if (k === 'holCats' || k === 'holOff') Object.assign(s, tidyHolidays(r.holCats, r.holOff));
     else if (OPT[k] || k === 'look') { if (typeof v === 'string' && Object.hasOwn(OPT[k] || LOOKS, v)) s[k] = v; }
     else if (Array.isArray(d)) { if (Array.isArray(v)) s[k] = v.filter(x => typeof x === 'string'); }
     else if (k === 'panels') { if (plain(v)) for (const p in d) if (typeof v[p] === 'boolean') s.panels[p] = v[p]; }
@@ -184,34 +157,36 @@ export function createWall(host, api, mode = 'wall') {
   let overlay = null;                      // {type:'cam', id, busy} | {type:'all'} | {type:'day', date} | {type:'todo'} | {type:'play'} | {type:'news'} or null
   let full = false, fullTimer = 0, takeover = null, seenAlert = null, wasFull = false;   // wasFull: someone had opened the weather before the alert did
   let showing = false, touched = Date.now();   // is the slideshow filling the screen, and when was the wall last touched
-  let awakeUntil = 0, lastDay = new Date().getDate();
+  let awakeUntil = 0, lastDay = new Date().getDate(), lastHoliday = null;
 
   /* ---------- Which colors to use right now ---------- */
-  let memo = ['', null];                   // today's answer, so it is only worked out once
-  const holiday = () => {
-    if (HOLIDAYS[host.previewDay]) return S.holidays ? host.previewDay : null;
-    const now = new Date(), key = [now.toDateString(), S.holidays, S.holOff].join();
-    if (memo[0] !== key) memo = [key, holidayFor(now, S)];
+  let memo = ['', []];                     // this hour's answer, so it is only worked out once
+  /* Every holiday being celebrated now, and the one whose turn it is to be drawn */
+  const holidays = () => {
+    if (HOLIDAYS[host.previewDay]) return S.holidays ? [host.previewDay] : [];
+    const now = new Date(), key = [now.toDateString(), now.getHours(), S.holidays, JSON.stringify(S.holCats), S.holOff].join();
+    if (memo[0] !== key) memo = [key, holidaysFor(now, S)];
     return memo[1];
   };
-
-  /* How many Hanukkah candles to light: one more each night, starting at 5 PM */
-  const candles = () => { const d = new Date(); let k = 0; while (k < 8 && !kislev25(new Date(d.getFullYear(), d.getMonth(), d.getDate() - k, 12))) k++; return k > 7 ? 8 : Math.min(8, k + (d.getHours() > 16 ? 2 : 1)); };
+  const holiday = () => takeTurns(holidays(), new Date());
 
   /* ---------- Clock and dates ---------- */
   const clockText = d => { const h = d.getHours(), m = String(d.getMinutes()).padStart(2, '0'); return S.clock === 'h24' ? [`${h}:${m}`, ''] : [`${h % 12 || 12}:${m}`, h < 12 ? 'AM' : 'PM']; };
   const at = d => clockText(d).join(' ').trim();
   const ago = d => { if (!d) return ''; const now = new Date(); if (now - d < 90000) return 'Just now'; if (same(d, now)) return at(d); if (same(d, addDays(now, -1))) return `Yesterday ${at(d)}`; return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
   const night = () => { if (!S.sleep || Date.now() < awakeUntil || open || overlay || D.alert?.scene) return false; const h = new Date().getHours(); return S.from > S.to ? h >= S.from || h < S.to : h >= S.from && h < S.to; };
+  /* A holiday's name makes the clock taller, so the red alert box moves down to stay clear of it */
+  const underClock = () => { const box = $('alert'); box.style.top = ''; if (!box.hidden && holidays().length) { const end = $('clock').offsetTop + $('clock').offsetHeight + 14; if (box.offsetTop < end) box.style.top = end + 'px'; } };
   const tick = () => {
     if (mode !== 'wall') return;
     const now = new Date(), [a, b] = clockText(now);
-    $('clock').innerHTML = `<b class="${a.length > 4 ? 'long' : ''}">${a}${b ? `<small>${b}</small>` : ''}</b><span>${now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</span>`;
+    $('clock').innerHTML = `<b class="${a.length > 4 ? 'long' : ''}">${a}${b ? `<small>${b}</small>` : ''}</b><span>${now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</span>${holidays().map(h => `<em>${esc(HOLIDAYS[h].n)}</em>`).join('')}`;
+    underClock();
     $('sleep').innerHTML = `${a}<small>Tap to wake</small>`;
     $('sleep').hidden = !(night() || host.previewNight);
     popNews(now);
     slides(now);
-    if (now.getDate() !== lastDay) { lastDay = now.getDate(); draw(); }          // move "Today" at midnight
+    if (now.getDate() !== lastDay || holiday() !== lastHoliday) { lastDay = now.getDate(); lastHoliday = holiday(); draw(); }          // move "Today" at midnight, and change the theme when a holiday begins, ends or takes its turn
   };
 
   /* ---------- What's new after an update ----------
@@ -259,7 +234,7 @@ export function createWall(host, api, mode = 'wall') {
 
   /* ---------- The animated weather ---------- */
   const scene = mode === 'wall' ? createScene({ canvas: $('sky'), wall: $('wall'), clock: $('clock'), flash: $('flash') },
-    () => ({ cond: takeover || D.cond, phase: D.phase, fx: S.fx, scene: holiday() || S.scene, candles: candles(), moon: moonPhase(new Date()), south: D.south, mph: D.mph, season: S.seasons && !holiday() ? D.season : null, paused: showing || !$('sleep').hidden || (!full && !!overlay) })) : null;
+    () => ({ cond: takeover || D.cond, phase: D.phase, fx: S.fx, scene: holiday() || S.scene, candles: candlesFor(new Date()), moon: moonPhase(new Date()), south: D.south, mph: D.mph, season: S.seasons && !holiday() ? D.season : null, paused: showing || !$('sleep').hidden || (!full && !!overlay) })) : null;
   const grow = on => { clearTimeout(fullTimer); if (!scene || (full === on && !takeover)) return; if (!on) takeover = null; full = on; $('wall').classList.toggle('full', on); $('grow').setAttribute('aria-label', on ? 'Back to calendar' : 'Show weather full screen'); drawForecast(true); scene.refresh(); scene.size(on ? 1600 : 410); };
   const alarm = () => {                    // a new severe alert takes over the screen for nine seconds
     const a = D.alert;
@@ -349,6 +324,7 @@ export function createWall(host, api, mode = 'wall') {
     drawForecast();
     $('alert').hidden = !D.alert;
     if (D.alert) put($('alert'), `${esc(D.alert.title)}<span>${esc(D.alert.sub)}</span>`);
+    underClock();
     $('net').textContent = !D.online ? 'Reconnecting…' : !D.calOk ? 'A calendar is not answering. Trying again soon.' : !D.alertsOk ? 'Storm alerts are offline. Use your phone or weather radio.' : '';
     // Calendar
     const ps = people(), n = S.view === 'week' ? 7 : 2, big = S.text === 'large', box = $('days');
@@ -448,7 +424,16 @@ export function createWall(host, api, mode = 'wall') {
   const tone = (k, t) => { const c = S.custom[k], [H, , l] = toHsl(c), lo = k === 'bg' ? 8 : 35, hi = k === 'bg' ? 40 : 80; return grp(t, `<div class="sws">${SWATCH[k].map((x, i) => `<button class="swa" data-cust="${k}" data-v="${x}" aria-label="${t} color ${i + 1}" aria-pressed="${x === c}" style="--c:${x}"></button>`).join('')}<input type="color" id="in-x${k}" data-tone="${k}:x" aria-label="Exact ${t.toLowerCase()} color" value="${c}"></div>
     <label class="f">Color<input type="range" class="hue" id="in-h${k}" data-tone="${k}:h" min="0" max="359" value="${Math.round(H)}"></label><label class="f">Brightness<input type="range" id="in-l${k}" data-tone="${k}:l" min="${lo}" max="${hi}" value="${Math.round(l * 100)}"></label>`); };
   const custom = () => S.look !== 'custom' ? '' : `<div class="cust">${tone('bg', 'Background')}${tone('ac', 'Highlight')}${grp('Panels', `<div class="row">${[['light', 'Light'], ['dark', 'Dark']].map(([v, t]) => `<button class="b" data-cust="card" data-v="${v}" aria-pressed="${S.custom.card === v}">${t}</button>`).join('')}</div>`, 'Very bright backgrounds are darkened a little so the weather stays readable.')}</div>`;
-  let pickHols = false;                    // is the list of holidays open?
+  let pickHols = false;                    // is the list of single holidays open?
+  /* One switch for all holiday themes, one for each category, and a list to leave out single holidays */
+  const holidayPage = () => {
+    const on = Object.keys(CATEGORIES).filter(c => S.holCats[c]), now = holidays();
+    const count = c => { const all = inCategory(c), left = all.filter(h => !S.holOff.includes(h)).length; return !S.holCats[c] || left === all.length ? `${all.length} holidays` : `${left} of ${all.length} holidays`; };
+    const cats = `<div class="list">${Object.entries(CATEGORIES).map(([c, x]) => sw(`data-cat="${c}"`, S.holCats[c], x.n, count(c))).join('')}</div>`;
+    const single = !on.length ? '' : `<button class="b" data-act="hols" aria-expanded="${pickHols}">${pickHols ? 'Hide the list' : 'Choose single holidays'}</button>${pickHols ? on.map(c => `<h4>${CATEGORIES[c].n}</h4><div class="list">${inCategory(c).map(h => sw(`data-hol="${h}" data-of="${c}"`, !S.holOff.includes(h), HOLIDAYS[h].n)).join('')}</div>`).join('') : ''}`;
+    return grp('Holiday themes', `<div class="list">${sw('data-bool="holidays"', S.holidays, 'Use holiday themes')}</div>`, now.length ? `Showing now: ${esc(holidays().map(h => HOLIDAYS[h].n).join(', '))}.${now.length > 1 ? ' They take turns, an hour each.' : ''} Your own colors and scene come back when it is over, or when you switch this off.` : 'Each holiday brings its own colors, moving scene and name under the clock. The weather still shows.')
+      + (S.holidays ? grp('Holidays to show', cats + single, 'Jewish and Muslim holidays begin at 5 PM the evening before. Muslim dates can be a day different from your local moon sighting.') : '');
+  };
   /* One sentence about what the plants are doing, for the seasons switch */
   const CHANGES = ['hills', 'peaks', 'forest', 'prairie', 'bayou'], plantsNow = () => {
     const y = D.season; if (!S.seasons) return 'The plants look like summer all year.';
@@ -497,7 +482,7 @@ export function createWall(host, api, mode = 'wall') {
   const lay = (next, card, say) => { layBack = { layout: S.layout, sizes: S.sizes, side: S.side, column: S.column }; Object.assign(S, trial ? { sizes: resize(S.sizes, picked, trial) } : {}, next); picked = trial = null; moved = card; laySay = say; change(); };
   const layDone = () => { picked = trial = moved = layBack = null; laySay = ''; };        // forget the last move when the page is left
   const PAGES = {
-    look: ['Appearance', () => grp('Holiday themes', `<div class="list">${sw('data-bool="holidays"', S.holidays, 'Use holiday themes')}</div>${S.holidays ? `<button class="b" data-act="hols" aria-expanded="${pickHols}">${pickHols ? 'Hide the list' : 'Choose holidays'}</button>${pickHols ? `<div class="list">${Object.entries(HOLIDAYS).map(([k, x]) => sw(`data-hol="${k}"`, !S.holOff.includes(k), x.n)).join('')}</div>` : ''}` : ''}`, holiday() ? `The ${HOLIDAYS[holiday()].n} theme is showing. Your own colors and scene come back when it is over, or when you switch this off.` : 'Each holiday brings its own colors and scene for the day. The weather still shows.') + grp('Colors', `<div class="row">${Object.entries(LOOKS).map(([k, v]) => { if (k === 'custom') v = ['Custom', S.custom?.bg || '#8a2b52', S.custom?.ac || '#6ea8ff']; return `<button class="b sw" data-set="look" data-v="${k}" aria-pressed="${S.look === k}" style="--a:${v[1]};--z2:${v[2]}">${v[0]}</button>`; }).join('')}</div>`) + custom() + grp('Scene', seg('scene', OPT.scene)) + grp('Seasons', `<div class="list">${sw('data-bool="seasons"', S.seasons, 'Follow the seasons')}</div>`, plantsNow()) + grp('Text size', seg('text', OPT.text)) + grp('Clock', seg('clock', OPT.clock))],
+    look: ['Appearance', () => holidayPage() + grp('Colors', `<div class="row">${Object.entries(LOOKS).map(([k, v]) => { if (k === 'custom') v = ['Custom', S.custom?.bg || '#8a2b52', S.custom?.ac || '#6ea8ff']; return `<button class="b sw" data-set="look" data-v="${k}" aria-pressed="${S.look === k}" style="--a:${v[1]};--z2:${v[2]}">${v[0]}</button>`; }).join('')}</div>`) + custom() + grp('Scene', seg('scene', OPT.scene)) + grp('Seasons', `<div class="list">${sw('data-bool="seasons"', S.seasons, 'Follow the seasons')}</div>`, plantsNow()) + grp('Text size', seg('text', OPT.text)) + grp('Clock', seg('clock', OPT.clock))],
     layout: ['Layout', () => layoutPage()],
     cal: ['Calendar', () => grp('Title', `<input class="in" id="in-title" data-in="title" aria-label="Calendar title" maxlength="28" value="${esc(S.title)}">`) + grp('Show', seg('view', OPT.view)) + grp('People', people().map((p, i) => `<div class="per"><input type="color" id="in-c${i}" data-in="c" data-p="${esc(p.id)}" aria-label="Color for ${esc(p.name)}" value="${esc(p.color)}"><input class="in" id="in-n${i}" data-in="n" data-p="${esc(p.id)}" aria-label="Name of person ${i + 1}" maxlength="12" value="${esc(p.name)}"></div>`).join(''), 'Events are added and changed in Apple or Google Calendar as usual.')],
     home: ['Devices', () => { const f = favs().map(c => c.id); return grp('Panels', `<div class="list">${Object.entries(PANELS).filter(([k]) => (k !== 'music' || D.pods.length) && (k !== 'todo' || D.todos.length)).map(([k, t]) => sw(`data-panel="${k}"`, S.panels[k], t)).join('')}</div>`) + (D.pods.length > 1 && S.panels.music ? grp('HomePods to include', `<div class="list">${D.pods.map(p => sw(`data-hide="${esc(p.id)}"`, shown(p.id), p.name)).join('')}</div>`, 'The card shows what these are playing.') : '') + (D.todos.length && S.panels.todo ? grp('To-do lists', allTodos().map((t, i) => `<div class="per"><input type="color" id="in-tc${i}" data-in="c" data-p="${esc(t.id)}" aria-label="Color for ${esc(t.name)}" value="${esc(t.color)}"><input class="in" id="in-tn${i}" data-in="n" data-p="${esc(t.id)}" aria-label="Name of list ${i + 1}" maxlength="20" value="${esc(t.name)}"></div>`).join('') + (D.todos.length > 1 ? `<div class="list">${allTodos().map(t => sw(`data-hide="${esc(t.id)}"`, shown(t.id), t.name)).join('')}</div>` : ''), 'Hiding a list here keeps everything on it.') : '') + (D.cams.length ? grp('Cameras on the main screen', seg('camView', OPT.camView), 'Button only shows a Show cameras button. Tap it to see them all.') : '') + (D.rooms.length ? grp('Lights and outlets on the wall', `<div class="list">${D.rooms.map(r => r.items.map(d => sw(`data-hide="${esc(d.id)}"`, shown(d.id), d.name, r.name)).join('')).join('')}</div>`, 'Hiding something here only removes its button. It still works.') + grp('Rooms', api.openSetup ? '<button class="b" data-act="rooms">Change rooms</button>' : '', api.openSetup ? 'Pick a room under each light, or add a new room.' : 'To move a light to another room, open Family wall on a phone signed in as the owner, then Devices, then Change rooms. The code under Setup opens it.') : '') + (D.cams.length ? (S.camView === 'tiles' ? grp('Favorite cameras', `<div class="row">${cams().map(c => `<button class="b" data-fav="${esc(c.id)}" aria-pressed="${f.includes(c.id)}">${esc(c.name)}</button>`).join('')}</div>`, 'Up to three show under the calendar. The rest are under All cameras.') : '') + grp('Which cameras to include', `<div class="list">${D.cams.map(c => sw(`data-hide="${esc(c.id)}"`, shown(c.id), c.name)).join('')}</div>`, 'Hidden cameras keep working in their own app.') : ''); }],
@@ -640,7 +625,8 @@ export function createWall(host, api, mode = 'wall') {
     if (d.login) doLogin(d.login, d.keep === '1');
     else if (d.act === 'logins') openSet('support');
     else if (d.sup) { const bar = !!t.closest('.supbar'); doSupport(+d.sup); if (bar) root.querySelector('.supbar button')?.focus({ preventScroll: true }); else back(`[data-sup="${d.sup}"]`); }
-    else if (d.hol) { S.holOff = S.holOff.includes(d.hol) ? S.holOff.filter(x => x !== d.hol) : [...S.holOff, d.hol]; change(); back(`[data-hol="${d.hol}"]`); }
+    else if (d.cat) { Object.assign(S, setCategory(S, d.cat, !S.holCats[d.cat])); change(); back(`[data-cat="${d.cat}"]`); }
+    else if (d.hol) { S.holOff = S.holOff.includes(d.hol) ? S.holOff.filter(x => x !== d.hol) : [...S.holOff, d.hol]; change(); back(`[data-hol="${d.hol}"][data-of="${d.of}"]`); }
     else if (d.cust) { S.custom = { ...S.custom, [d.cust]: d.v }; change(); back(`[data-cust="${d.cust}"][data-v="${d.v}"]`); }
     else if (d.set) { if (d.v === 'custom' && !S.custom) S.custom = { bg: LOOKS[S.look][1], ac: LOOKS[S.look][2], card: ['dusk', 'night'].includes(S.look) ? 'dark' : 'light' };   // start from the current colors
       S[d.set] = d.v; if (d.set === 'photoEvery') show?.hurry(seconds(d.v)); change(); back(`[data-set="${d.set}"][data-v="${d.v}"]`);

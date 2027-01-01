@@ -4,6 +4,8 @@ A touchscreen family calendar and smart home wall for [Home Assistant](https://w
 
 - **Calendars** from Apple and Google, with a color for each person
 - **Weather scenes** that move with the real forecast, seasons and holidays
+- **52 holidays** with their own moving scenes, switched on or off by category: federal, seasonal, Christian,
+  Jewish, Muslim and pagan
 - **Storm alerts** from the National Weather Service (United States)
 - **Lights, outlets and cameras**, chosen in a simple setup on a phone
 - **To-do lists** for each person, ticked off on the wall and added from a phone
